@@ -4,7 +4,9 @@ A sci-fi third-person battlefield game that runs in the browser. Capture command
 
 ## Play
 
-Download `StarfallFront.html` and double-click it. No install or server needed.
+Play in your browser: https://anthonymarino45-bit.github.io/StarfallFront/
+
+Or download `StarfallFront.html` and double-click it. No install or server needed.
 
 ## Build from source
 
