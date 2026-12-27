@@ -1,6 +1,6 @@
 // Tactical AI, identical for both sides.
 // March on an objective; in contact: cover -> hide -> peek & fire -> hide, then bound to better cover while comrades shoot.
-import { G, V, clamp, lerp, rand, wrap, damp, dampAng, d2, gauss, ray, los, groundAt, floorAt, findPath, isFree, walkLine, coverNear, flowDist, flowPath } from './core.js';
+import { G, V, lv, clamp, lerp, rand, wrap, damp, dampAng, d2, gauss, ray, los, groundAt, floorAt, findPath, isFree, walkLine, coverNear, flowDist, flowPath } from './core.js';
 import { WEP, CLS, physMove, fireBolt, throwNade } from './agents.js';
 import { mystic, commander } from './boss.js';
 import { POSTS } from './world.js';
@@ -127,7 +127,7 @@ function thinkAgent(a, dt) {
   const contact = th.length && (rush ? near < 7 : near < (a.bold ? 17 : 28) || hot || (inZ && near < 45) || (a.cls === 'sniper' && t && pd < 90));
   if (contact) {
     fight(a, th, inZ ? { x: p.x, z: p.z, rad: p.r, nofall: true } : { x: a.pos.x, z: a.pos.z, rad: 14, goal: { x: p.x, z: p.z, post: a.goal ?? 2 } });
-    if (a.tac && a.tac !== 'move' && (a.nadeT -= dt) < 0) { const k = th[0]; if (k.d > 9 && k.d < 24 && a.supp < .7) { a.nadeT = smart(a, 'nade') ? rand(13, 24) : rand(20, 36); lob(a, k, k.d); } else a.nadeT = 2; } return;
+    if (a.tac && a.tac !== 'move' && (a.nadeT -= dt) < 0) { const k = th[0]; if (k.d > 9 && k.d < 24 && a.supp < .7) { a.nadeT = (smart(a, 'nade') ? rand(13, 24) : rand(20, 36)) * (a.fac === 'o' ? lv('nade') : 1); lob(a, k, k.d); } else a.nadeT = 2; } return;
   }
   if (a.tac && now - a.lastSeen < 2 && !rush) return; if (a.tac) { leave(a); a.path = null; }
   if (inZ) { if (!a.path && now > a.nextMove) { a.nextMove = now + rand(4, 8); const c = coverNear(p.x, p.z, p.r - 1.8).filter(q => !taken(a, q.x, q.z)); const q = c.length ? c[Math.floor(Math.random() * c.length)] : null; if (q) travel(a, q.x, q.z, th); else a.go(p.x + rand(-4, 4), p.z + rand(-4, 4)); } return; }
@@ -164,7 +164,7 @@ export function updateAgent(a, dt) {
   if (k && (!moving || eng)) {
     const dx = k.x - a.pos.x, dz = k.z - a.pos.z, d = Math.hypot(dx, dz), runPast = moving && (!def.auto || d > 30); if (!runPast) a.yaw = dampAng(a.yaw, Math.atan2(dx, dz), 9, dt); else a.yaw = dampAng(a.yaw, Math.atan2(a.vel.x, a.vel.z), 9, dt); aim = (!!eng || a.lean > .2) && !runPast && a.tac !== 'hide';
     if (eng) { const tt = a.target, ty = tt.pos.y + (tt.on?.titan ? tt.on.ay : tt.on?.kind === 'skim' ? .9 : tt.crouch ? tt.crouch === 2 ? .62 : .8 : 1.2); a.pitch = Math.atan2(ty - a.eye(), d); a.cd -= dt; const face = Math.abs(wrap(Math.atan2(dx, dz) - a.yaw)) < .16, up = c.cr < .55 || crouch === 1;
-      if (aim && !rk && face && up && !(smart(a) && d > 4 && shielded(a, tt)) && a.cd <= 0 && a.reloadT <= 0 && a.mag > 0 && d < def.range && !(moving && d > 26)) { if (a.burst <= 0) a.burst = def.auto ? Math.floor(rand(3, a.weapon === 'rep' ? 12 : 7)) : 1; a.burst--; a.mag--; aiShoot(a, def, ty, moving, d); a.cd = a.burst > 0 ? def.rate : def.auto ? (a.tac === 'peek' ? rand(.3, .7) : rand(.6, 1.3)) : def.rate + rand(.4, 1.1); } } else {
+      if (aim && !rk && face && up && !(smart(a) && d > 4 && shielded(a, tt)) && a.cd <= 0 && a.reloadT <= 0 && a.mag > 0 && d < def.range && !(moving && d > 26)) { if (a.burst <= 0) a.burst = def.auto ? Math.floor(rand(3, a.weapon === 'rep' ? 12 : 7)) : 1; a.burst--; a.mag--; aiShoot(a, def, ty, moving, d); a.cd = a.burst > 0 ? def.rate : (def.auto ? 0 : def.rate) + (def.auto ? (a.tac === 'peek' ? rand(.3, .7) : rand(.6, 1.3)) : rand(.4, 1.1)) * (a.fac === 'o' ? lv('pace') : 1); } } else {
       a.pitch *= .95; a.cd -= dt; // pinning fire: keep their heads down where they were last seen
       if (smart(a, 'supp') && a.tac === 'peek' && def.auto && !rk && k.t && a.mag > def.mag * .3 && a.reloadT <= 0 && a.cd <= 0 && k.d < 45 && k.d > 8 && Math.floor(a.phT * 7) % 10 < 6 && Math.abs(wrap(Math.atan2(dx, dz) - a.yaw)) < .2) { aim = true; if (a.burst <= 0) a.burst = Math.floor(rand(3, 6)); a.burst--; a.mag--; const keep = a.target; a.target = { pos: { x: k.x, z: k.z }, vel: { x: 0, z: 0 }, speed: 0, human: k.t.human }; aiShoot(a, def, k.y - .35, false, k.d); a.target = keep; a.cd = a.burst > 0 ? def.rate : rand(.5, 1); } else if (smart(a, 'supp') && a.tac === 'peek') aim = true;
     }
@@ -186,20 +186,20 @@ function pilot(a, dt) {
   const stop = p.own !== a.fac && pd < 13 && !(a.ram && t && now - a.rideT < 30); let f = 0, yaw = m.yaw, boost = false; if (q && !stop) { yaw = Math.atan2(q.x - m.pos.x, q.z - m.pos.z); const e = Math.abs(wrap(yaw - m.yaw)); f = e < .45 ? 1 : e < 1.1 ? (sp > 7 ? -.2 : .45) : sp > 3 ? -.6 : .12; boost = e < .2 && pd > 45; if (pd < 24 && !a.ram) f = Math.min(f, sp > 9 ? -.3 : .5); }
   if (now < a.revT) { f = -1; yaw = m.yaw + .5 * (a.lane - 1 || 1); } else if (f > .1 && sp < 1.2) { if ((a.vs += dt) > 1.2) { a.vs = 0; a.vst++; a.revT = now + .9; } } else a.vs = 0;
   if (stop && sp > 4) f = -1; drive(m, { f, s: 0, boost, yaw }, dt);
-  a.cd -= dt; if (t && !m.hot) { const d = d2(t.pos, m.pos), an = Math.abs(wrap(Math.atan2(t.pos.x - m.pos.x, t.pos.z - m.pos.z) - m.yaw)); if (d < 75 && d > 4 && an < .4) { if ((a.burst -= dt) < -rand(.4, 1)) a.burst = rand(.6, 1.5); const k = d / WEP.skim.v, v = t.on?.kind === 'skim' ? t.on.vel : t.vel; if (a.burst > 0) mountFire(m, a, t.pos.x + v.x * k, t.pos.y + (t.crouch ? .7 : 1.05), t.pos.z + v.z * k, t.human ? [.04, .03, .022][G.diff] : .028); } }
+  a.cd -= dt; if (t && !m.hot) { const d = d2(t.pos, m.pos), an = Math.abs(wrap(Math.atan2(t.pos.x - m.pos.x, t.pos.z - m.pos.z) - m.yaw)); if (d < 75 && d > 4 && an < .4) { if ((a.burst -= dt) < -rand(.4, 1)) a.burst = rand(.6, 1.5); const k = d / WEP.skim.v, v = t.on?.kind === 'skim' ? t.on.vel : t.vel; if (a.burst > 0) mountFire(m, a, t.pos.x + v.x * k, t.pos.y + (t.crouch ? .7 : 1.05), t.pos.z + v.z * k, t.human ? lv('skim') : .028); } }
   if (p.own === a.fac && pd < 20) a.goalT = 0; // nothing to do here: ask for somewhere else
   ridePose(a, m, dt); if ((stop && sp < 6) || m.hp < m.max * .3 || a.vst > 2 || now - a.rideT > 80 || (!q && sp < 1 && now - a.rideT > 3)) { a.noRide = now + (a.vst > 2 ? 40 : 20); dismount(a); a.path = null; a.ch.root.rotation.set(0, a.yaw, 0); if (a.fac === 'r') bark(a, 'Dismounting!'); }
 }
 /* manning a turret */
 function gunner(a, dt) {
   const m = a.on, s = seat(m); a.pos.x = s.x; a.pos.z = s.z; a.pos.y = groundAt(s.x, m.y + .4, s.z); a.vel.set(0, 0, 0); a.speed = 0; a.crouch = false; a.cd -= dt; const t = a.vis && a.target?.alive ? a.target : null;
-  if (t) { const lead = d2(a.pos, t.pos) / WEP.turret.v, tv = t.on?.kind === 'skim' ? t.on.vel : t.vel, x = t.pos.x + tv.x * lead * .8, z = t.pos.z + tv.z * lead * .8, y = t.pos.y + (t.crouch ? .8 : 1.1), want = Math.atan2(x - m.x, z - m.z), d = Math.hypot(x - m.x, z - m.z); m.yaw += clamp(wrap(want - m.yaw) * 5, -1.8, 1.8) * dt; m.pitch = damp(m.pitch, Math.atan2(y - m.y - 1.2, d), 6, dt); if (a.cd <= 0) { if ((a.burst -= dt) < -rand(.5, 1.3)) a.burst = rand(.7, 1.8); if (a.burst > 0 && Math.abs(wrap(want - m.yaw)) < .1) mountFire(m, a, x, y, z, [.026, .021, .016][a.fac === 'o' ? G.diff : 1]); } }
+  if (t) { const lead = d2(a.pos, t.pos) / WEP.turret.v, tv = t.on?.kind === 'skim' ? t.on.vel : t.vel, x = t.pos.x + tv.x * lead * .8, z = t.pos.z + tv.z * lead * .8, y = t.pos.y + (t.crouch ? .8 : 1.1), want = Math.atan2(x - m.x, z - m.z), d = Math.hypot(x - m.x, z - m.z); m.yaw += clamp(wrap(want - m.yaw) * 5, -1.8, 1.8) * dt; m.pitch = damp(m.pitch, Math.atan2(y - m.y - 1.2, d), 6, dt); if (a.cd <= 0) { if ((a.burst -= dt) < -rand(.5, 1.3)) a.burst = rand(.7, 1.8); if (a.burst > 0 && Math.abs(wrap(want - m.yaw)) < .1) mountFire(m, a, x, y, z, a.fac === 'o' ? lv('gun') : .021); } }
   a.yaw = m.yaw; a.ch.pose({ vx: 0, vz: 0, aim: true, pitch: m.pitch * .3 }, dt); a.ch.root.position.copy(a.pos); a.ch.root.rotation.set(0, a.yaw, 0);
 }
 let WEAK;
 function aiShoot(a, def, ty, moving, d) {
   if (def === WEP.forge) def = WEAK ||= { ...WEP.forge, blast: [3.5, 75] };
-  a.lastFireT = G.time; const t = a.target, fl = t.human ? [.056, .043, .03][G.diff] : .036, sp = (fl * (t.speed > 2.5 ? 1.6 : 1) * (a.cls === 'sniper' ? .42 : 1) * a.acc + (moving ? .035 : a.speed > 1 ? .015 : 0)) * (1 + a.supp * .8), ax = a.pos.x + (a.lx || 0), az = a.pos.z + (a.lz || 0), lead = d / def.v * (smart(a, 'lead') ? .95 : .75), tv = t.on?.kind === 'skim' ? t.on.vel : t.vel, dx = t.pos.x + (t.lx || 0) + tv.x * lead - ax, dz = t.pos.z + (t.lz || 0) + tv.z * lead - az, y0 = a.eye(), m = a.ch.muzzle(V());
+  a.lastFireT = G.time; const t = a.target, fl = t.human ? lv('aim') : a.fac === 'o' ? lv('ally') : .036, sp = (fl * (t.speed > 2.5 ? 1.6 : 1) * (a.cls === 'sniper' ? .42 : 1) * a.acc + (moving ? .035 : a.speed > 1 ? .015 : 0)) * (1 + a.supp * .8), ax = a.pos.x + (a.lx || 0), az = a.pos.z + (a.lz || 0), lead = d / def.v * (smart(a, 'lead') ? .95 : .75), tv = t.on?.kind === 'skim' ? t.on.vel : t.vel, dx = t.pos.x + (t.lx || 0) + tv.x * lead - ax, dz = t.pos.z + (t.lz || 0) + tv.z * lead - az, y0 = a.eye(), m = a.ch.muzzle(V());
   for (let i = 0; i < (def.pel || 1); i++) { const q = def.pel ? def.spread * .7 + sp * .4 : sp; a1.set(dx, ty - y0, dz).normalize(); a1.x += gauss() * q; a1.y += gauss() * q * .7; a1.z += gauss() * q; a1.normalize(); a2.set(ax + a1.x * .4, y0, az + a1.z * .4); fireBolt(a, a2, a1.clone(), def, m, a.cls === 'sniper' ? .6 : .8); }
   fx.muzzle(m, a1.x, a1.y, a1.z, G.side[a.fac], 1); a.ch.kick = 1; sfx.shot(a.weapon, a.pos);
 }

@@ -1,6 +1,6 @@
 // Soldiers of both sides: movement, energy bolts, damage, grenades and explosions.
 import * as THREE from 'three';
-import { G, V, clamp, lerp, rand, ray, los, moveCircle, groundAt, findPath } from './core.js';
+import { G, V, lv, clamp, lerp, rand, ray, los, moveCircle, groundAt, findPath } from './core.js';
 import { Char, kindFor } from './char.js';
 import { hitMachine, hurtMachine, dismount } from './machines.js';
 import { fx } from './fx.js';
@@ -41,7 +41,7 @@ export const CLS = {
   herodm: { hero: 1, mys: 1, n: 'Azhek, Ashcaller', w: ['glaived'], hp: 700, sp: 1.3, nades: 0, pow: 'Mind wave' }
 };
 export const FACTION = { c: { n: 'Meridian Compact', a: 'COMPACT' }, d: { n: 'Ossuran Directorate', a: 'DIRECTORATE' } };
-const DM = () => [.28, .42, .7][G.diff], a1 = V(), a2 = V(), a3 = V();
+const DM = () => lv('dm'), a1 = V(), a2 = V(), a3 = V();
 export const live = () => G.state === 'play' || G.state === 'dead' || G.state === 'spawn';
 
 const bodies = {};

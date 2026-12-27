@@ -1,6 +1,6 @@
 // The battle: command posts, reinforcements, spawning, the two commanders, supply packs and who wins.
 import * as THREE from 'three';
-import { G, clamp, rand, pick, d2, nearestFree, isFree, floorAt, flowDist, los } from './core.js';
+import { G, lv, clamp, rand, pick, d2, nearestFree, isFree, floorAt, flowDist, los } from './core.js';
 import { POSTS } from './world.js';
 import { Agent, CLS, WEP, live, hurt, recast, explode } from './agents.js';
 import { resetAI } from './ai.js';
@@ -42,9 +42,9 @@ function postVis(dt) {
 export function resetPosts() { if (vis) for (const v of vis) G.scene.remove(v.g); vis = null; }
 /** o: galaxy battle settings {r, o: reinforcements, mods, classes}. */
 export function startBattle(side, o = {}) {
-  clearBattle(); G.mods = o.mods || null; B.classes = o.classes || null; B.foes = o.foes || null; B.hk = 0; B.hn = 10; B.ek = 0; B.en = [28, 20, 14][G.diff]; B.boss = null; B.rival = 0; B.bossM = Math.random() < .5; G.side = { r: side, o: side === 'c' ? 'd' : 'c' }; G.time = 0; G.stats = { kills: 0, heads: 0, caps: 0, deaths: 0, pts: 0 }; G.lastBark = 0; resetAI(); if (!vis) buildPosts(); startMachines(); startTitans(); startBeast();
+  clearBattle(); G.mods = o.mods || null; B.classes = o.classes || null; B.foes = o.foes || null; B.hk = 0; B.hn = 10; B.ek = 0; B.en = lv('boss'); B.boss = null; B.rival = 0; B.bossM = Math.random() < .5; G.side = { r: side, o: side === 'c' ? 'd' : 'c' }; G.time = 0; G.stats = { kills: 0, heads: 0, caps: 0, deaths: 0, pts: 0 }; G.lastBark = 0; resetAI(); if (!vis) buildPosts(); startMachines(); startTitans(); startBeast();
   B.posts = POSTS.map(p => { const own = p.home ? p.home === side ? 'r' : 'o' : null; return { ...p, own, cap: own === 'r' ? 1 : own === 'o' ? -1 : 0, nr: 0, no: 0, busy: false }; }); B.max = Math.max(o.r || 180, o.o || 180); if (o.r) B.max = Math.max(o.r, o.o); B.t = { r: o.r || B.max, o: o.o || B.max }; B.noPost = { r: 0, o: 0 }; B.wait = { r: [], o: [] }; B.push = { r: 2, o: 2 }; B.pushT = { r: 0, o: 0 }; B.on = true; B.cmd = 0; B.warn = {}; B.over = false; G.battle = B; B.lead = null;
-  if (o.net) return; for (let i = 0; i < B.size; i++) { if (i || G.diff < 2) spawnAI('r'); spawnAI('o'); } command(true);
+  if (o.net) return; for (let i = 0; i < B.size; i++) { if (i || !G.diff) spawnAI('r'); spawnAI('o'); } for (let i = 0; i < lv('more'); i++) spawnAI('o'); command(true);
 }
 /** Somebody climbs into an idle war machine. */
 G.crew = m => { if (G.net.guest || m.back > 0 || m.dead || m.user) return; const f = m.sideOf, a = new Agent({ fac: f, cls: 'rifle', x: m.pos.x, y: m.pos.y, z: m.pos.z, yaw: m.yaw }); a.name = pick(NAMES); mount(a, m); assign(a, count(f)); };
@@ -59,7 +59,7 @@ function spawnAI(fac) {
   const lead = fac === 'o' && B.ek >= B.en && !B.boss;
   const ps = B.posts.filter(p => canSpawn(p, fac)); if (!ps.length) return false; // usually the front-most posts
   const w = ps.map(p => { let d = 1e9; for (const q of B.posts) if (q.own !== fac) d = Math.min(d, Math.hypot(p.x - q.x, p.z - q.z)); return 1 / (30 + d) + (p.busy ? .01 : 0); }); let r = Math.random() * w.reduce((a, b) => a + b, 0), k = 0; while (k < ps.length - 1 && (r -= w[k]) > 0) k++;
-  const p = ps[k], s = spawnPoint(p, fac), q = MIX[mixI[fac]++ % MIX.length], a = new Agent({ fac, cls: lead ? 'hero' + G.side.o + (B.bossM ? 'm' : '') : (fac === 'r' ? B.classes : B.foes) && !(fac === 'r' ? B.classes : B.foes).includes(q) ? 'rifle' : q, ...s, yaw: Math.atan2(-p.x - s.x * .1, -p.z) || 0 }); a.name = pick(NAMES); a.safeT = G.time + 1.5; if (lead) { B.boss = a; B.bossM = !B.bossM; B.ek = 0; a.boss = CLS[a.cls]; a.name = a.boss.n.split(',')[0]; a.hp = a.maxHp = a.maxHp * .85; hud.banner(a.boss.n, 'An enemy special character has joined the battle', 1); sfx.post(-1); } assign(a, count(fac)); return true;
+  const p = ps[k], s = spawnPoint(p, fac), q0 = MIX[mixI[fac]++ % MIX.length], q = fac === 'o' && !B.foes && q0 === 'rifle' && Math.random() < lv('pro') ? Math.random() < .6 ? 'van' : 'jump' : q0, a = new Agent({ fac, cls: lead ? 'hero' + G.side.o + (B.bossM ? 'm' : '') : (fac === 'r' ? B.classes : B.foes) && !(fac === 'r' ? B.classes : B.foes).includes(q) ? 'rifle' : q, ...s, yaw: Math.atan2(-p.x - s.x * .1, -p.z) || 0 }); a.name = pick(NAMES); a.safeT = G.time + 1.5; if (lead) { B.boss = a; B.bossM = !B.bossM; B.ek = 0; a.boss = CLS[a.cls]; a.name = a.boss.n.split(',')[0]; a.hp = a.maxHp = a.maxHp * .85; hud.banner(a.boss.n, 'An enemy special character has joined the battle', 1); sfx.post(-1); } assign(a, count(fac)); return true;
 }
 /* ---------- each side's commander ---------- */
 const count = fac => { const n = B.posts.map(() => 0); for (const a of G.agents) if (a.alive && a.fac === fac && a.goal != null) n[a.goal]++; return n; };
@@ -144,7 +144,7 @@ export function updateBattle(dt) {
     // no posts left: hold on for twenty seconds or lose
     if (!n[f]) { B.noPost[f] += dt; } else B.noPost[f] = 0;
     for (const lim of [75, 30, 10]) { const k = f + lim; if (B.t[f] <= lim && !B.warn[k]) { B.warn[k] = 1; hud.event(f === 'r' ? `${lim} reinforcements left` : `Enemy down to ${lim} reinforcements`, e); } }
-    const alive = G.agents.reduce((q, a) => q + (a.alive && a.fac === f), 0), W = B.wait[f], cap = B.size + (f === 'r' && G.diff < 2 ? 1 : 0); if (W.length && G.time > W[0] && alive < Math.min(cap, Math.ceil(B.t[f])) && spawnAI(f)) W.shift(); else if (!W.length && alive < Math.min(cap - (f === 'r' ? 1 : 0), Math.ceil(B.t[f])) && G.time > 20) W.push(G.time + 3); while (W.length > cap) W.pop();
+    const alive = G.agents.reduce((q, a) => q + (a.alive && a.fac === f), 0), W = B.wait[f], cap = B.size + (f === 'r' ? G.diff ? 0 : 1 : lv('more') + G.agents.reduce((q, a) => q + (a.remote ? 1 : 0), 0)); if (W.length && G.time > W[0] && alive < Math.min(cap, Math.ceil(B.t[f])) && spawnAI(f)) W.shift(); else if (!W.length && alive < Math.min(cap - (f === 'r' ? 1 : 0), Math.ceil(B.t[f])) && G.time > 20) W.push(G.time + 3); while (W.length > cap) W.pop();
     if (B.t[f] <= 0 || B.noPost[f] > 20) { B.over = true; B.why = B.t[f] <= 0 ? 'tickets' : 'posts'; return G.onEnd(f === 'o'); } }
   clock(n);
   if ((B.cmd -= dt) < 0) { B.cmd = 2; command(); } drops(dt); G.net.shared(P?.pos, () => updateHero(dt)); if (B.rival && G.time > B.rival) { if (!G.agents.some(a => a.human && a.alive && CLS[a.cls].mys) || B.boss) B.rival = 0; else { B.ek = B.en; B.bossM = true; if (spawnAI('o')) B.rival = 0; } }

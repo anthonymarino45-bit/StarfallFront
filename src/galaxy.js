@@ -1,5 +1,5 @@
 // Galaxy Conquest: the star map, two fleets, credits, upgrades and turns.
-import { G, rand, clamp } from './core.js';
+import { G, lv, rand, clamp } from './core.js';
 import { CLS, FACTION } from './agents.js';
 import { MAPS } from './world.js';
 import { fbm } from './textures.js';
@@ -31,7 +31,7 @@ const save = () => io.store.set('war', JSON.stringify(S)), count = f => S.own.fi
 function fresh(side) { const c = side === 'c' ? 'r' : 'o', d = side === 'c' ? 'o' : 'r'; S = { v: 1, side, turn: 1, cr: 200, own: WORLDS.map((_, i) => i < 3 ? c : i > 3 && i < 7 ? d : null), fl: side === 'c' ? { r: 0, o: 6 } : { r: 6, o: 0 }, cls: ['rifle'], inv: { res: 0, arm: 0, sab: 0 }, eq: [], pend: null, log: '' }; sel = S.fl.r; save(); }
 /* ---------- a battle ---------- */
 function strength() { const p = S.pend, e = k => S.eq.includes(k), def = p.by === 'r' ? 'o' : 'r', dock = S.fl[def] === p.at ? 20 : 0; return { r: 120 + (e('res') ? 40 : 0) + (def === 'r' ? dock : 0), o: 100 + count('o') * 4 - (e('sab') ? 30 : 0) + (def === 'o' ? dock : 0) }; }
-function odds() { const s = strength(); return clamp(.5 + (s.r - s.o) / 250 + (S.eq.includes('arm') ? .12 : 0) + ((S.tr || 0) + (S.wp || 0)) * .03 + (S.cls.length - 1) * .03 + [.12, 0, -.1][G.diff], .1, .9); }
+function odds() { const s = strength(); return clamp(.5 + (s.r - s.o) / 250 + (S.eq.includes('arm') ? .12 : 0) + ((S.tr || 0) + (S.wp || 0)) * .03 + (S.cls.length - 1) * .03 + lv('odds'), .1, .9); }
 function fight() { const p = S.pend, w = WORLDS[p.at], s = strength(); hide(); io.fight({ map: FIELD(w.n), theme: MAPS[FIELD(w.n)].theme, name: w.n, side: S.side, r: s.r, o: s.o, classes: [...S.cls], foes: ['rifle', 'heavy', 'eng', 'sniper', ...(S.turn > 4 ? ['jump'] : []), ...(S.turn > 7 ? ['van'] : [])], mods: { r: { hp: (S.eq.includes('arm') ? 1.25 : 1) * (1 + .1 * (S.tr || 0)), dmg: 1 + .1 * (S.wp || 0) }, o: { hp: 1 + Math.min(.2, (S.turn - 1) * .01) } } }); }
 function flee(f) { const ok = i => S.own[i] === f, a = near(S.fl[f]).filter(ok), any = S.own.map((o, i) => i).filter(ok); if (a.length || any.length) S.fl[f] = (a.length ? a : any)[0]; }
 /** The battle is over: hand over the world, pay the winner, and say what happens next. */

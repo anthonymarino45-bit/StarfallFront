@@ -1,7 +1,7 @@
 // War machines: siege tanks, and the giant walkers. Fronts face +Z. The Compact's walker stands on three tall legs, the Directorate's crawls on six.
 import * as THREE from 'three';
 import { Kit } from './kit.js';
-import { G, V, clamp, lerp, damp, dampAng, rand, wrap, moveCircle, groundAt, los, nearestFree, isFree, flowPath, flowDist } from './core.js';
+import { G, lv, V, clamp, lerp, damp, dampAng, rand, wrap, moveCircle, groundAt, los, nearestFree, isFree, flowPath, flowDist } from './core.js';
 import { WEP, fireBolt, explode, hurt } from './agents.js';
 import { shell, mount, dismount, hurtMachine } from './machines.js';
 import { POSTS } from './world.js';
@@ -147,7 +147,7 @@ export function crewAI(a) {
   if (q && !hold) { I.yaw = Math.atan2(q.x - p.x, q.z - p.z); const e = Math.abs(wrap(I.yaw - m.yaw)); I.f = e < .5 ? t && td < 40 ? .65 : 1 : e < 1.2 ? .35 : .06; }
   if (now < (a.revT || 0)) { I.f = -.8; I.yaw = m.yaw + a.revS * .6; } else if (I.f > .3 && (m.real || 0) < .5) { if ((a.jam = (a.jam || 0) + dt) > 2) { a.jam = 0; a.revT = now + 1.5; a.revS = Math.random() < .5 ? -1 : 1; G.crush(p.x + Math.sin(m.yaw) * 2.5, p.z + Math.cos(m.yaw) * 2.5, 2.4, 3.6, a); } } else a.jam = 0;
   if (t) {
-    const v = t.vel || m.vel, k = td / WEP[m.kind].v; I.tx = t.pos.x + v.x * k; I.tz = t.pos.z + v.z * k; I.ty = t.pos.y + (t.on?.ay || .5); I.sp = t.human ? [.05, .036, .026][G.diff] : .034;
+    const v = t.vel || m.vel, k = td / WEP[m.kind].v; I.tx = t.pos.x + v.x * k; I.tz = t.pos.z + v.z * k; I.ty = t.pos.y + (t.on?.ay || .5); I.sp = t.human ? lv('big') : .034;
     if (Math.abs(wrap(Math.atan2(t.pos.x - p.x, t.pos.z - p.z) - m.hy)) < .12) { if (now > (a.cnT || 0)) { I.fire = 1; if (m.cd <= 0) a.cnT = now + (W ? rand(1.1, 2.4) : rand(2, 3.4)); } else if (td < 70) { if ((a.bst = (a.bst || 0) - dt) < -1.2) a.bst = rand(.6, 1.4); if (a.bst > 0) { I.ty = t.pos.y + (t.on?.ay || 1.1); I.alt = 1; } } }
   } else { I.tx = p.x + Math.sin(m.yaw) * 30; I.tz = p.z + Math.cos(m.yaw) * 30; I.ty = p.y + m.ay; }
   if (post.own === a.fac && pd < 24 && !post.busy) a.goalT = 0;

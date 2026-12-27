@@ -1,5 +1,5 @@
 // Player input, third-person camera, shooting, riding and interaction.
-import { G, V, clamp, damp, dampAng, rand, gauss, ray, los, groundAt } from './core.js';
+import { G, V, lv, clamp, damp, dampAng, rand, gauss, ray, los, groundAt } from './core.js';
 import { WEP, CLS, physMove, fireBolt, hitAgents, throwNade, hurt } from './agents.js';
 import { MOVES } from './blades.js';
 import { interactAt, becomeHero, heroPower } from './battle.js';
@@ -13,6 +13,15 @@ import { hud } from './hud.js';
 export const key = {}, ms = { l: false, r: false };
 export const cam = { yaw: Math.PI, pitch: 0, side: 1, dist: 3, fov: 62, sens: 1 };
 let bloom = 0, switchT = 0, act = null, eUsed = false, stepT = 0, crouched = false, nadeCd = 0, dry = 0, handT = 0, peekT = -1, blocked = false, deadT = 0;
+/* Recoil: the sight climbs with each shot (gp, gy: still to climb) and settles back to where it was aimed (p, y: still to come back). */
+const rc = { p: 0, y: 0, gp: 0, gy: 0, t: -9, w: .1 };
+function kick(w, aiming) { const k = (aiming ? .8 : 1) * (crouched ? .8 : 1) * Math.max(.2, 1 - rc.p / .16); rc.gp += w.rec * k; rc.gy += clamp(gauss() * w.rec * .5 - rc.y * .15, -.02, .02); rc.t = G.time; rc.w = Math.min(.2, w.rate * 1.3); }
+function settle(dt) {
+  let k = 1 - Math.exp(-40 * dt), a = rc.gp * k, b = rc.gy * k; rc.gp -= a; rc.gy -= b; const was = cam.pitch; cam.pitch = Math.min(1.1, cam.pitch + a); cam.yaw += b; rc.p += cam.pitch - was; rc.y += b; if (G.time - rc.t < rc.w) return;
+  k = 1 - Math.exp(-9 * dt); a = rc.p * k; b = rc.y * k; if (rc.p < 2e-4) a = rc.p; if (Math.abs(rc.y) < 2e-4) b = rc.y; cam.pitch -= a; cam.yaw -= b; rc.p -= a; rc.y -= b;
+}
+/** The player pulls against the recoil: that much less has to come back by itself. */
+function counter(dp, dy) { if (dp < 0) { const g = Math.min(rc.gp, -dp); rc.p = Math.max(0, rc.p + dp); if (!rc.p) rc.gp -= g * .5; } if (dy * rc.y < 0) rc.y = Math.abs(dy) > Math.abs(rc.y) ? 0 : rc.y + dy; }
 const f = V(), r = V(), o = V(), d = V(), piv = V(), tmp = V();
 export function bindInput(canvas) {
   const locked = () => document.pointerLockElement === canvas;
@@ -20,7 +29,7 @@ export function bindInput(canvas) {
   addEventListener('keyup', e => { key[e.code] = false; if (e.code === 'KeyE') eUsed = false; });
   canvas.addEventListener('mousedown', e => { if (G.state !== 'play') return; if (!locked()) G.lock(); if (e.button === 0) { if (G.duelPush?.()) return; ms.l = true; ms.clickT = G.time + .18; } if (e.button === 2) ms.r = true; if (e.button === 1) { e.preventDefault(); if (G.player.ok()) hands(); } });
   addEventListener('mouseup', e => { if (e.button === 0) ms.l = false; if (e.button === 2) ms.r = false; }); addEventListener('contextmenu', e => e.preventDefault());
-  addEventListener('pointerlockchange', () => { ms.l = ms.r = false; ms.clickT = -1; }, true); addEventListener('mousemove', e => { if (e.isTrusted) { if (!(e.buttons & 1)) ms.l = false; if (!(e.buttons & 2)) ms.r = false; } if (G.state !== 'play' || G.menu || !(locked() || G.noLock)) return; const s = .0021 * cam.sens * (cam.fov / 62); cam.yaw -= clamp(e.movementX, -250, 250) * s; cam.pitch = clamp(cam.pitch - clamp(e.movementY, -250, 250) * s, -1.15, 1.1); });
+  addEventListener('pointerlockchange', () => { ms.l = ms.r = false; ms.clickT = -1; }, true); addEventListener('mousemove', e => { if (e.isTrusted) { if (!(e.buttons & 1)) ms.l = false; if (!(e.buttons & 2)) ms.r = false; } if (G.state !== 'play' || G.menu || !(locked() || G.noLock)) return; const s = .0021 * cam.sens * (cam.fov / 62); const y0 = cam.yaw, p0 = cam.pitch; cam.yaw -= clamp(e.movementX, -250, 250) * s; cam.pitch = clamp(cam.pitch - clamp(e.movementY, -250, 250) * s, -1.15, 1.1); counter(cam.pitch - p0, cam.yaw - y0); });
   addEventListener('wheel', e => { if (G.state === 'play' && !G.menu) swap(e.deltaY > 0 ? 1 : -1); }, { passive: true }); addEventListener('blur', () => { for (const k in key) key[k] = false; ms.l = ms.r = false; });
 }
 function down(c) {
@@ -41,7 +50,7 @@ function aimRay() { G.camera.getWorldDirection(d); o.copy(G.camera.position).add
 function aimPoint(range) { aimRay(); const h = ray(o.x, o.y, o.z, d.x, d.y, d.z, range), a = hitAgents(o.x, o.y, o.z, d.x, d.y, d.z, h ? h.t : range, 'r'), m = hitMachine(o.x, o.y, o.z, d.x, d.y, d.z, a ? a.t : h ? h.t : range, 'r'); return { t: m ? m.t + .4 : a ? a.t + .2 : h ? h.t : range, a, m }; }
 export function updatePlayer(dt) {
   const p = G.player; if (!p) return; if (!p.alive) { deadT += dt; p.ch.pose({ vx: 0, vz: 0, dead: true }, dt); p.pos.y = damp(p.pos.y, groundAt(p.pos.x, p.pos.y, p.pos.z), 6, dt); p.ch.root.position.copy(p.pos); p.ch.root.rotation.set(0, p.yaw, 0); return; }
-  deadT = 0; switchT -= dt; handT -= dt; nadeCd -= dt; p.cd -= dt; bloom = damp(bloom, 0, 6, dt); dry -= dt; if (!p.hero && G.time - p.lastHit > 6 && p.hp < p.maxHp * .6) p.hp = Math.min(p.maxHp * .6, p.hp + dt * 6);
+  settle(dt); deadT = 0; switchT -= dt; handT -= dt; nadeCd -= dt; p.cd -= dt; bloom = damp(bloom, 0, 6, dt); dry -= dt; if (!p.hero && G.time - p.lastHit > lv('rest') && p.hp < p.maxHp * lv('heal')) p.hp = Math.min(p.maxHp * lv('heal'), p.hp + dt * 6);
   let mx = (key.KeyD || key.ArrowRight ? 1 : 0) - (key.KeyA || key.ArrowLeft ? 1 : 0), mz = (key.KeyW || key.ArrowUp ? 1 : 0) - (key.KeyS || key.ArrowDown ? 1 : 0); const l = Math.hypot(mx, mz) || 1; mx /= l; mz /= l;
   const it = interactAt(); if (it?.id !== act?.id || it?.label !== act?.label) act = it, act && (act.prog = 0); else if (act) act.fn = it.fn; if (act && key.KeyE && !eUsed) { act.prog = (act.prog || 0) + dt; if (act.prog >= act.hold) { act.prog = 0; eUsed = true; act.fn(); } } else if (act) act.prog = 0; hud.prompt(p.on ? null : act, act ? (act.prog || 0) / (act.hold || 1) : 0);
   if (G.duel || G.fin) { hud.prompt(null); return; } if (p.cut) return cutStep(p, dt);
@@ -89,7 +98,7 @@ function shoot(p, w, inv, aiming) {
     aimRay(); const s = p.spread || w.spread; d.x += gauss() * s; d.y += gauss() * s; d.z += gauss() * s; d.normalize(); const h = ray(o.x, o.y, o.z, d.x, d.y, d.z, w.range), a = hitAgents(o.x, o.y, o.z, d.x, d.y, d.z, h ? h.t : w.range, 'r'), t = a ? a.t + .2 : h ? h.t : w.range; tmp.copy(o).addScaledVector(d, t);
     const k = reach(p, tmp.x - d.x * .25, tmp.y - d.y * .25, tmp.z - d.z * .25); if (k > 0) peekT = G.time + .5; if (k < 0) { const b = V(p.pos.x, ey, p.pos.z), dd = V(tmp.x - b.x, tmp.y - b.y, tmp.z - b.z).normalize(); fireBolt(p, b, dd, w, m); } else fireBolt(p, o.clone(), d.clone(), w, m);
   }
-  fx.muzzle(m, d.x, d.y, d.z, G.side.r, w.blast ? 2.2 : 1.1); p.ch.kick = w.blast ? 2 : 1; bloom = Math.min(1, bloom + (w.auto ? .11 : .4)); cam.pitch = Math.min(1.1, cam.pitch + w.rec * (aiming ? .8 : 1)); cam.yaw += gauss() * w.rec * .5; fx.shake = Math.max(fx.shake, w.auto ? .03 : .09); sfx.shot(p.weapon, null, true); p.lastFire = G.time;
+  fx.muzzle(m, d.x, d.y, d.z, G.side.r, w.blast ? 2.2 : 1.1); p.ch.kick = w.blast ? 2 : 1; bloom = Math.min(1, bloom + (w.auto ? .11 : .4)); kick(w, aiming); fx.shake = Math.max(fx.shake, w.auto ? .03 : .09); sfx.shot(p.weapon, null, true); p.lastFire = G.time;
 }
 export function updateCamera(dt) {
   const p = G.player, c = G.camera; if (!p) return; if (duelCam(dt)) return; const a = p.aiming && p.alive, m = p.alive ? p.on : null, w = WEP[m ? m.kind : p.weapon], sc = p.scoped && p.alive && !m; cam.fov = damp(cam.fov, a ? w.z : p.sprint ? 69 : m?.kind === 'skim' ? 62 + Math.min(14, p.speed * .6) : 62, sc ? 16 : 11, dt); if (Math.abs(c.fov - cam.fov) > .02) { c.fov = cam.fov; c.updateProjectionMatrix(); }
@@ -104,4 +113,4 @@ export function updateCamera(dt) {
 /** Lets go of every key and button. */
 export function letGo() { for (const k in key) key[k] = false; ms.l = ms.r = false; ms.clickT = -1; }
 /** Free-look over the battlefield while choosing where to spawn. */
-export function resetCam(yaw) { cam.yaw = yaw ?? Math.PI; cam.pitch = -.02; peekT = -1; cam.px = null; crouched = false; ms.l = ms.r = false; ms.clickT = -1; switchT = handT = 0; act = null; for (const k in key) key[k] = false; }
+export function resetCam(yaw) { cam.yaw = yaw ?? Math.PI; cam.pitch = -.02; rc.p = rc.y = rc.gp = rc.gy = 0; peekT = -1; cam.px = null; crouched = false; ms.l = ms.r = false; ms.clickT = -1; switchT = handT = 0; act = null; for (const k in key) key[k] = false; }

@@ -1,6 +1,6 @@
 // Blade heroes: thrown blades, storm lightning, the pull, parries, blade locks and finishing moves. Also the lightning everything else uses.
 import * as THREE from 'three';
-import { G, V, clamp, damp, lerp, rand, wrap, ray, los, groundAt, moveCircle } from './core.js';
+import { G, lv, V, clamp, damp, lerp, rand, wrap, ray, los, groundAt, moveCircle } from './core.js';
 import { hurt, live } from './agents.js';
 import { weaponMesh } from './char.js';
 import { hurtMachine } from './machines.js';
@@ -71,7 +71,7 @@ function endLock(win) {
 function facing(p, q, gap, dt) { const dx = q.pos.x - p.pos.x, dz = q.pos.z - p.pos.z, d = Math.hypot(dx, dz) || 1, e = (d - gap) / 2 * (1 - Math.exp(-12 * dt)); p.pos.x += dx / d * e; p.pos.z += dz / d * e; q.pos.x -= dx / d * e; q.pos.z -= dz / d * e; p.yaw = Math.atan2(dx, dz); q.yaw = p.yaw + Math.PI; for (const o of [p, q]) { moveCircle(o.pos, .34, 1.7); o.pos.y = damp(o.pos.y, groundAt(o.pos.x, o.pos.y, o.pos.z), 14, dt); o.vel.set(0, 0, 0); o.vy = 0; o.air = false; } }
 const show = (o, f, dt) => { o.ch.pose({ vx: 0, vz: 0, ...f }, dt); o.ch.root.position.copy(o.pos); o.ch.root.rotation.set(f.lean || 0, o.yaw, 0, 'YXZ'); o.ch.root.visible = true; };
 function updateLock(dt) {
-  const D = G.duel, { a: s, p } = D; D.t += dt; if (!s.alive || !p.alive || !p.hero || s.gone) return endLock(null); p.safeT = s.safeT = G.time + .1; D.v -= ([.2, .28, .36][G.diff] + D.t * .02) * dt; facing(p, s, 1.45, dt); const k = (D.v - .5) * .5, sn = Math.sin(p.yaw), cs = Math.cos(p.yaw); p.pos.x += sn * k * dt * 1.5; p.pos.z += cs * k * dt * 1.5; s.pos.x += sn * k * dt * 1.5; s.pos.z += cs * k * dt * 1.5;
+  const D = G.duel, { a: s, p } = D; D.t += dt; if (!s.alive || !p.alive || !p.hero || s.gone) return endLock(null); p.safeT = s.safeT = G.time + .1; D.v -= (lv('lock') + D.t * .02) * dt; facing(p, s, 1.45, dt); const k = (D.v - .5) * .5, sn = Math.sin(p.yaw), cs = Math.cos(p.yaw); p.pos.x += sn * k * dt * 1.5; p.pos.z += cs * k * dt * 1.5; s.pos.x += sn * k * dt * 1.5; s.pos.z += cs * k * dt * 1.5;
   D.kick = Math.max(0, (D.kick || 0) - dt); show(p, { guard: true, aim: true, lean: .12 + k * .3 + D.kick }, dt); show(s, { guard: true, aim: true, lean: .12 - k * .3 }, dt); const x = (p.pos.x + s.pos.x) / 2, z = (p.pos.z + s.pos.z) / 2, y = p.pos.y + 1.45; if ((D.sp -= dt) < 0) { D.sp = .1; spark(x, y, z, 1); fx.flash(x, y, z, rand(.15, .35), Math.random() < .5 ? 'c' : 'd'); fx.light(a.set(x, y, z), 5, 0xfff0d0); } if (D.t > .3 && Math.random() < dt * 5) sfx.zap(null); fx.shake = Math.max(fx.shake, .06); $('duelb').style.width = clamp(D.v, 0, 1) * 100 + '%'; if (D.v >= 1) endLock(true); else if (D.v <= 0) endLock(false); else if (D.t > 6) endLock(D.v > .5);
 }
 /** The last blow against an enemy special character. Returns true if it is taking over. */

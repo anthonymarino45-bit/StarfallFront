@@ -1,5 +1,8 @@
 // Shared state, maths, collision world and navigation grid.
 import * as THREE from 'three';
+/* What each difficulty changes. dm: damage you take, aim: spread of shots at a player, ally: and at your soldiers, pace: pause between bursts, nade: between grenades, boss: kills before their champion comes, more: extra enemies, pro: how many of their troopers are elites, rest and heal: your own recovery */
+const LV = { dm: [.32, .66, .85, 1.1], aim: [.052, .032, .025, .019], ally: [.04, .036, .032, .028], pace: [1.2, .88, .75, .6], nade: [1.2, .9, .7, .55], boss: [28, 18, 13, 9], more: [0, 1, 2, 3], pro: [0, .1, .25, .4], rest: [5, 6, 7, 8], heal: [.6, .6, .5, .4], skim: [.04, .027, .02, .016], gun: [.026, .019, .014, .012], big: [.05, .032, .024, .018], lock: [.2, .29, .37, .43], odds: [.12, 0, -.1, -.2] };
+export const lv = k => LV[k][G.diff];
 export const G = { net: {}, agents: [], time: 0, state: 'menu', diff: 1, stats: {} };
 if (typeof window !== 'undefined') window.__G = G;
 export const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
