@@ -18,7 +18,7 @@ import { BRK } from './props.js';
 import { fx } from './fx.js';
 import { sfx } from './audio.js';
 import { hud } from './hud.js';
-const VER = 1, PRE = 'starfall-front-v1-', ABC = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', MAX = 4, CK = Object.keys(CLS), WK = Object.keys(WEP), WN = new Map(WK.map(k => [WEP[k].n, k])), GK = GUNS();
+const VER = 2, PRE = 'starfall-front-v1-', ABC = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', MAX = 4, CK = Object.keys(CLS), WK = Object.keys(WEP), WN = new Map(WK.map(k => [WEP[k].n, k])), GK = GUNS();
 const $ = id => document.getElementById(id), now = () => performance.now() / 1000, R = (v, k = 100) => Math.round(v * k) / k;
 const N = Object.assign(G.net, { on: false, host: false, guest: false, apply: false, show: false, rec: 0, slot: 0, code: '', name: 'Player', hooks: {}, names: {} });
 let peer = null, link = null, guests = new Map(), inbox = [], out = [], ids = new Map(), last = 0, idN = 0, spawnN = 0, seq = 0, seen = 0, snapT = 0, slowT = 0, flushT = 0, lastShot = new Map(), tags = {}, timer = null;
@@ -130,7 +130,7 @@ function common(e, g) {
 function push(p, e) { p.vel.x = e[2]; p.vel.z = e[4]; p.vy = e[3]; p.pos.y += .05; if (e[5]) p.pushT = G.time + e[5]; if (e[6]) p.stunT = G.time + e[6]; p.path = null; }
 /** Host: something a guest did. */
 function fromGuest(g, e) {
-  const k = e[0], a = g.a; if (!g.slot) return; if (k === 'rdy') return welcome(g); if (k === 'bye') return drop(g, 'left'); if (!B.on || !g.ready) return;
+  const k = e[0], a = g.a; if (!g.slot) return; if (k === 'rdy') return welcome(g); if (k === 'bye') return drop(g, 'left'); if (k === 'gm' || k === 'gb') return N.hooks.asked?.(g.slot, g.name, e); if (!B.on || !g.ready) return;
   if (RELAY.has(k)) { if (k !== 'f' && a) e[1] = a.nid; const c = e.slice(); c.from = g.slot; out.push(c); common(e, g); return; }
   if (k === 'sp') { if (a && !a.gone) { if (a.on) dismount(a); if (a.alive) { a.alive = false; a.remove(); } } if (!CLS[e[1]]) return; const q = g.a = new Agent({ fac: 'r', cls: e[1], x: e[2], y: e[3], z: e[4], yaw: e[5] }); Object.assign(q, { remote: g.slot, puppet: true, name: g.name, spawnN: e[6], safeT: G.time + 2.5 }); nid(q); return; }
   if (!a) return; if (k === 'x') { if (a.on) dismount(a); a.alive = false; a.remove(); g.a = null; return; }
@@ -151,7 +151,7 @@ function guestState(g, s) {
 function fromHost(e) {
   const k = e[0], p = G.player;
   if (k === 'wel') { N.slot = e[1]; N.names = e[2]; N.code = e[3]; N.hooks.joined?.(); return; } if (k === 'no') { fail(e[1]); return; } if (k === 'names') { N.names = e[1]; if (e[2]) hud.pick(e[2]); N.hooks.room?.(); return; }
-  if (k === 'bye') return N.leave('The host ended the game.'); if (k === 'start') { N.live = false; ids.clear(); N.hooks.start?.({ map: e[1], side: e[2], diff: e[3] }); return; } if (k === 'halt') { N.live = false; ids.clear(); N.hooks.wait?.(); return; } if (k === 'init') { N.live = true; B.max = e[1]; wreckNow(e[2]); return; } if (!N.live) return;
+  if (k === 'bye') return N.leave('The host ended the game.'); if (k === 'start') { N.live = false; ids.clear(); N.hooks.start?.({ map: e[1], side: e[2], diff: e[3], war: e[4] }); return; } if (k === 'halt') { N.live = false; ids.clear(); if (!e[1]) N.hooks.wait?.(); return; } if (k === 'gal') { N.live = false; ids.clear(); N.hooks.galaxy?.(e[1]); return; } if (k === 'init') { N.live = true; B.max = e[1]; wreckNow(e[2]); return; } if (!N.live) return;
   if (k === '+') { const [, n, fac, cls, name, own, boss, max, x, y, z, yaw, sn] = e; if (own === N.slot) { if (p && sn === spawnN) { p.nid = n; ids.set(n, p); } return; } if (ids.has(n)) return; const a = new Agent({ fac, cls, x, y, z, yaw }); Object.assign(a, { nid: n, puppet: true, name, remote: own, hp: max, maxHp: max, boss: boss ? CLS[cls] : null, qt: now() }); ids.set(n, a); return; }
   if (common(e)) return;
   if (k === 'k') { const s = who(e[1]), a = who(e[2]); if (!a) return; const ride = !!e[4]; if (a !== p && a.alive !== false) { sit(a, 0); a.hp = 0; a.alive = false; a.deadT = G.time; a.guard = false; a.ch.setWeapon(a.weapon); } hud.kill(s && s !== a ? s : null, a, e[3]); if (mine(s) && s !== a) reward(a, s, e[3], ride); if (a === B.boss) B.boss = null; return; }
@@ -202,15 +202,17 @@ N.open = name => new Promise((ok, bad) => {
 });
 function hello(g, m) {
   if (g.name) return; let s = 2; while (guests.has(s)) s++; const no = m.v !== VER ? 'That game is a different version. Both of you should refresh the page.' : s > MAX ? 'That battle is full (4 players).' : ''; if (no) { batch(g.r, [['no', no]]); setTimeout(() => g.r.close(), 800); return; }
-  g.slot = s; g.name = clean(m.hi); guests.set(s, g); batch(g.r, [['wel', s, N.names, N.code]]); crew(`${g.name} joined`); if (B.on && !B.over) batch(g.r, [startMsg()]);
+  g.slot = s; g.name = clean(m.hi); guests.set(s, g); batch(g.r, [['wel', s, N.names, N.code]]); crew(`${g.name} joined`); if (B.on && !B.over) batch(g.r, [startMsg()]); else { const p = N.hooks.map?.(); if (p) batch(g.r, [['gal', p]]); }
 }
-const startMsg = () => ['start', N.map, G.side.r, G.diff];
+/** Host: the star map, for everyone. */
+N.map2 = p => { flush(); for (const g of guests.values()) if (g.name) batch(g.r, [['gal', p]]); };
+const startMsg = () => ['start', N.map, G.side.r, G.diff, N.war];
 /** Host: the battle has begun; bring everybody along. */
-N.begin = map => { N.map = map; if (!N.host) return; idN = 0; ids.clear(); out = []; for (const g of guests.values()) { g.a = null; g.ready = false; batch(g.r, [startMsg()]); } };
+N.begin = (map, war) => { N.map = map; N.war = war ? { name: war.name, classes: war.classes, mods: war.mods } : null; if (!N.host) return; idN = 0; ids.clear(); out = []; for (const g of guests.values()) { g.a = null; g.ready = false; batch(g.r, [startMsg()]); } };
 /** Host: a guest has the battlefield loaded: tell them everything so far. */
 function welcome(g) { if (!B.on || B.over) return; flush(); g.ready = true; g.a = null; const l = [['init', B.max, BRK.map((t, i) => t.dead ? i : -1).filter(i => i >= 0)]]; for (const a of G.agents) if (!a.gone && a.alive) { if (!a.nid) nid(a); l.push(face(a)); } l.push(slowPack()); batch(g.r, l); for (const m of G.machines) m.sent = ''; }
 N.ended = (w, why) => { if (N.host) { ev(['end', w ? 1 : 0, why, R(G.time), Math.ceil(B.t.r), Math.ceil(B.t.o)]); flush(); for (const g of guests.values()) { g.ready = false; g.a = null; } } };
-N.halt = () => { flush(); for (const g of guests.values()) { if (g.ready) batch(g.r, [['halt']]); g.ready = false; g.a = null; } };
+N.halt = quiet => { flush(); for (const g of guests.values()) { if (g.ready) batch(g.r, [['halt', quiet ? 1 : 0]]); g.ready = false; g.a = null; } };
 function drop(g, why) { if (guests.get(g.slot) !== g) return; guests.delete(g.slot); if (g.a && !g.a.gone) { if (g.a.on) dismount(g.a); g.a.alive = false; g.a.remove(); } try { g.r.close(); g.f?.close(); } catch { } crew(`${g.name} ${why}`); }
 let failJoin = null; const fail = m => { const f = failJoin; failJoin = null; N.leave(); if (f) f(Error(m)); else N.hooks.left?.(m); };
 /** Joins the room with this code. Resolves once the host has let us in. */
