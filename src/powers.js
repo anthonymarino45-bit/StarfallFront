@@ -27,7 +27,7 @@ export function mysKey(c) {
   p.yaw = G.camYaw(); if (k === 'q') throwBlade(p, 16); else if (k === 'g') storm(p, 1.2); else if (!pull(p)) return true; p.pw[k] = G.time + CD[k]; return true;
 }
 const thrown = [];
-export function throwBlade(s, reach) { const m = weaponMesh(s.weapon).clone(); G.scene.add(m); const y = s.pos.y + 1.25, sx = Math.sin(s.yaw), cz = Math.cos(s.yaw), h = ray(s.pos.x, y, s.pos.z, sx, 0, cz, reach); s.thr = { s, m, t: 0, x: s.pos.x, y, z: s.pos.z, sx, cz, reach: h ? Math.max(1, h.t - .5) : reach, hit: new Map(), ch: s.ch }; thrown.push(s.thr); s.ch.wep.visible = false; s.ch.throwT = .6; s.cd = Math.max(s.cd, 1); if (near(s.pos.x, s.pos.z)) sfx.swing(); }
+export function throwBlade(s, reach) { if (G.net.on) G.net.power('tb', s, reach); const m = weaponMesh(s.weapon).clone(); G.scene.add(m); const y = s.pos.y + 1.25, sx = Math.sin(s.yaw), cz = Math.cos(s.yaw), h = ray(s.pos.x, y, s.pos.z, sx, 0, cz, reach); s.thr = { s, m, t: 0, x: s.pos.x, y, z: s.pos.z, sx, cz, reach: h ? Math.max(1, h.t - .5) : reach, hit: new Map(), ch: s.ch }; thrown.push(s.thr); s.ch.wep.visible = false; s.ch.throwT = .6; s.cd = Math.max(s.cd, 1); if (near(s.pos.x, s.pos.z)) sfx.swing(); }
 function updateThrown(dt) {
   for (let i = thrown.length - 1; i >= 0; i--) { const t = thrown[i], s = t.s, p = t.m.position, ox = p.x, oz = p.z; t.t += dt; const out = t.t < .45, u = out ? 1 - (1 - t.t / .45) ** 2 : 0; if (out) p.set(t.x + t.sx * t.reach * u, t.y, t.z + t.cz * t.reach * u); else { a.set(s.pos.x, s.pos.y + 1.25, s.pos.z).sub(p); const l = a.length(), v = (18 + (t.t - .45) * 30) * dt; if (l > v) p.addScaledVector(a, v / l); else t.end = 1; }
     t.m.rotation.set(0, t.t * 26, 0); if (Math.floor(t.t * 40) !== Math.floor((t.t - dt) * 40)) fx.flash(p.x, p.y, p.z, 1.1, G.side[s.fac]); if (near(p.x, p.z) && Math.floor(t.t * 5) !== Math.floor((t.t - dt) * 5)) sfx.swing();
@@ -36,11 +36,11 @@ function updateThrown(dt) {
     if (t.end || t.t > 2.4 || !s.alive || s.gone || s.ch !== t.ch) { G.scene.remove(t.m); t.ch.wep.visible = true; s.thr = null; thrown.splice(i, 1); if (s.isPlayer) { s.cd = 0; sfx.click(900); } } }
 }
 const storms = [];
-export function storm(s, t) { s.storm = { s, t, n: 0 }; storms.push(s.storm); }
+export function storm(s, t) { if (G.net.on) G.net.power('st', s, t); s.storm = { s, t, n: 0 }; storms.push(s.storm); }
 function updateStorms(dt) {
   for (let i = storms.length - 1; i >= 0; i--) { const q = storms[i], s = q.s; q.t -= dt; if (q.t <= 0 || !s.alive || (s.isPlayer && !s.hero) || s.stunT > G.time || G.duel) { storms.splice(i, 1); s.storm = null; continue; }
     s.ch.throwT = Math.max(s.ch.throwT, .3); if (s.isPlayer) { s.yaw = G.camYaw(); fx.shake = Math.max(fx.shake, .12); } if ((q.n -= dt) > 0) continue; q.n = .1; const col = AC[G.side[s.fac]], sx = Math.sin(s.yaw), cz = Math.cos(s.yaw), hx = s.pos.x + sx * .55 - cz * .25, hy = s.pos.y + 1.4, hz = s.pos.z + cz * .55 + sx * .25; let n = 0;
-    foes(s, 15, .72, (t, d) => { if (n++ > 3) return; for (let k = 0; k < 2; k++) arc(hx, hy, hz, t.pos.x + rand(-.2, .2), t.pos.y + rand(.7, 1.5), t.pos.z + rand(-.2, .2), col, .035); fx.flash(t.pos.x, t.pos.y + 1.1, t.pos.z, 1.2, G.side[s.fac]); t.stunT = Math.max(t.stunT || 0, G.time + (t.boss ? .12 : .35)); if (t.guard) fx.hit(t.pos.x, t.pos.y + 1.2, t.pos.z, G.side[t.fac]); hurt(t, (s.isPlayer ? 24 : 13) * (t.guard ? .25 : 1), s, false); });
+    foes(s, 15, .72, (t, d) => { if (n++ > 3) return; for (let k = 0; k < 2; k++) arc(hx, hy, hz, t.pos.x + rand(-.2, .2), t.pos.y + rand(.7, 1.5), t.pos.z + rand(-.2, .2), col, .035); fx.flash(t.pos.x, t.pos.y + 1.1, t.pos.z, 1.2, G.side[s.fac]); if (!G.net.auth?.(s) && G.net.on) return; t.stunT = Math.max(t.stunT || 0, G.time + (t.boss ? .12 : .35)); if (t.guard) fx.hit(t.pos.x, t.pos.y + 1.2, t.pos.z, G.side[t.fac]); hurt(t, (s.isPlayer ? 24 : 13) * (t.guard ? .25 : 1), s, false); });
     if (s.isPlayer) for (const m of G.machines) if (m.titan && m.back <= 0 && !m.dead && (m.user ? m.user.fac : m.sideOf) !== s.fac) { const h = m.hits.find(h => { const x = h.x - hx, z = h.z - hz, d = Math.hypot(x, z); return d < 15 && (x * sx + z * cz) / d > .85; }); if (h) { n++; arc(hx, hy, hz, h.x, h.y, h.z, col, .05); hurtMachine(m, 34, s, h.leg, 1); } }
     while (n++ < 3) { const g = rand(-.4, .4), L = rand(4, 11), X = sx * Math.cos(g) + cz * Math.sin(g), Z = cz * Math.cos(g) - sx * Math.sin(g), h = ray(hx, hy, hz, X, 0, Z, L), l = h ? h.t : L; arc(hx, hy, hz, hx + X * l, Math.max(groundAt(hx + X * l, hy, hz + Z * l), hy - rand(0, 1.4)), hz + Z * l, col, .025, .1); } fx.light(a.set(hx + sx, hy, hz + cz), 14, G.side[s.fac] === 'c' ? 0x70b8ff : 0xff7040); if (near(hx, hz)) sfx.zap(s.isPlayer ? null : s.pos); }
 }
@@ -56,6 +56,7 @@ const fling = (q, o, v) => { const dx = q.pos.x - o.pos.x, dz = q.pos.z - o.pos.
 const canLock = () => !G.duel && !G.fin && G.time > lockT && live() && G.state === 'play';
 /** An enemy's blade comes down on somebody. */
 G.bladeHit = (s, q, dmg) => {
+  if (G.net.host && q.remote) return G.net.blade(s, q, dmg);
   if (bladed(q) && !G.duel && !G.fin) { const dx = s.pos.x - q.pos.x, dz = s.pos.z - q.pos.z, d = Math.hypot(dx, dz) || 1, face = (dx * Math.sin(q.yaw) + dz * Math.cos(q.yaw)) / d > .1, x = q.pos.x + dx * .45, y = q.pos.y + 1.4, z = q.pos.z + dz * .45; if (face && q.guard) { spark(x, y, z); sfx.parry(); if (G.time - (q.guardT || -9) < .3) { hud.pick('Perfect parry!'); G.stop = .18; s.stunT = G.time + 1.5; s.cd = 1.2; fling(s, q, 5); fx.ring(q.pos.x, q.pos.y, q.pos.z, tint(q.fac), .35); fx.shake = Math.max(fx.shake, .35); return; } if (canLock() && Math.random() < .5) return lock(s, q); q.ch.mv = null; q.ch.swing = .5; fling(q, s, 2.5); dmg *= .2; } else if (face && (q.blow || q.ch.swing > .3) && canLock()) return lock(s, q); }
   hurt(q, dmg, s, false);
 };
@@ -65,7 +66,7 @@ function lock(s, p) { if (!p.alive || Math.abs(s.pos.y - p.pos.y) > 1) return; G
 G.duelPush = () => { const D = G.duel; if (!D || G.state !== 'play') return false; D.v += .06; D.kick = .12; fx.shake = Math.max(fx.shake, .1); return true; };
 function endLock(win) {
   const { a: s, p } = G.duel; G.duel = null; lockT = G.time + 9; $('duel').classList.remove('on'); if (!s.alive || !p.alive || win == null) return; const x = (s.pos.x + p.pos.x) / 2, z = (s.pos.z + p.pos.z) / 2; spark(x, p.pos.y + 1.4, z, 8); fx.ring(x, p.pos.y, z, tint(win ? 'r' : 'o'), .5); fx.shake = Math.max(fx.shake, .6); sfx.wave(); sfx.parry(); p.safeT = G.time + .3;
-  if (win) { fling(s, p, 8); s.stunT = G.time + 1.8; p.cd = 0; G.stop = .2; hurt(s, 170, p, false); hud.toast('You broke their guard!'); } else { fling(p, s, 8); p.safeT = 0; hurt(p, 170, s, false); s.cd = .4; hud.toast('Overpowered!'); }
+  if (win) { fling(s, p, 8); s.stunT = G.time + 1.8; p.cd = 0; G.stop = .2; hurt(s, 170, p, false); hud.toast('You broke their guard!'); } else { fling(p, s, 8); p.safeT = 0; const f = () => hurt(p, 170, s, false); G.net.on ? G.net.self(f) : f(); s.cd = .4; hud.toast('Overpowered!'); }
 }
 function facing(p, q, gap, dt) { const dx = q.pos.x - p.pos.x, dz = q.pos.z - p.pos.z, d = Math.hypot(dx, dz) || 1, e = (d - gap) / 2 * (1 - Math.exp(-12 * dt)); p.pos.x += dx / d * e; p.pos.z += dz / d * e; q.pos.x -= dx / d * e; q.pos.z -= dz / d * e; p.yaw = Math.atan2(dx, dz); q.yaw = p.yaw + Math.PI; for (const o of [p, q]) { moveCircle(o.pos, .34, 1.7); o.pos.y = damp(o.pos.y, groundAt(o.pos.x, o.pos.y, o.pos.z), 14, dt); o.vel.set(0, 0, 0); o.vy = 0; o.air = false; } }
 const show = (o, f, dt) => { o.ch.pose({ vx: 0, vz: 0, ...f }, dt); o.ch.root.position.copy(o.pos); o.ch.root.rotation.set(f.lean || 0, o.yaw, 0, 'YXZ'); o.ch.root.visible = true; };
@@ -88,6 +89,6 @@ export function duelCam(dt) {
 }
 export function clearPowers() { for (const t of thrown) { G.scene.remove(t.m); t.ch.wep.visible = true; t.s.thr = null; } thrown.length = storms.length = arcs.length = 0; G.duel = G.fin = null; lockT = 0; $('duel')?.classList.remove('on'); }
 export function updatePowers(dt) {
-  drawArcs(dt); if (!live()) { if (G.state !== 'pause') $('duel').classList.remove('on'); return; } updateThrown(dt); updateStorms(dt); if (G.duel) updateLock(dt); if (G.fin) updateFin(dt);
+  drawArcs(dt); if (!live()) { if (G.state !== 'pause') $('duel').classList.remove('on'); return; } updateThrown(dt); updateStorms(dt); if (G.duel) G.net.shared(G.player?.pos, () => updateLock(dt)); if (G.fin) G.net.shared(G.player?.pos, () => updateFin(dt));
   const p = G.player, on = !!p?.alive && !!p.hero?.mys, e = $('pow'); e.style.display = on ? '' : 'none'; $('nd').parentElement.style.display = on ? 'none' : ''; if (on) { const w = p.pw || {}, f = (k, K, n) => { const t = Math.ceil((w[k] || 0) - G.time); return `${K} ${n}${t > 0 ? ' ' + t + 's' : ''}`; }, s = [f('q', 'Q', 'Blade throw'), f('r', 'R', 'Pull'), f('g', 'G', 'Storm')].join('   '); if (e._v !== s) e.textContent = e._v = s; }
 }

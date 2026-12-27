@@ -1,6 +1,6 @@
 // Shared state, maths, collision world and navigation grid.
 import * as THREE from 'three';
-export const G = { agents: [], time: 0, state: 'menu', diff: 1, stats: {} };
+export const G = { net: {}, agents: [], time: 0, state: 'menu', diff: 1, stats: {} };
 if (typeof window !== 'undefined') window.__G = G;
 export const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 export const lerp = (a, b, t) => a + (b - a) * t;

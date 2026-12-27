@@ -57,10 +57,11 @@ export class Char {
   }
   setWeapon(t) { if (this.wt === t && t) return; this.wt = t; this.wep.clear(); if (t) this.wep.add(weaponMesh(t)); }
   /** Starts blade move m. */
-  attack(m) { this.mv = m; this.swing = 1; }
+  attack(m) { this.mv = this.atkM = m; this.swing = 1; this.atk = (this.atk || 0) + 1; }
   muzzle(out) { const w = WM[this.wt]; this.wep.updateWorldMatrix(true, false); return out.set(0, .03, w ? w.muz : .3).applyMatrix4(this.wep.matrixWorld); }
   /** s: {vx,vz (local m/s), crouch, aim, pitch, reload(0..1), sprint, down, dead, air} */
   pose(s, dt) {
+    this.ps = s;
     if (G.camera) { const dd = this.root.position.distanceTo(G.camera.position) * G.camera.fov / 62, cur = this.mesh.geometry, w = dd > (cur === this.gg.lo ? 32 : 36) ? this.gg.lo : dd > (cur === this.gg.hi ? 9 : 8) ? this.gg.mid : this.gg.hi; if (this.mesh.geometry !== w) this.mesh.geometry = w; }
     const b = this.b; this.mvx = damp(this.mvx, s.vx, 10, dt); this.mvz = damp(this.mvz, s.vz, 10, dt); const sp = this.spd = Math.hypot(this.mvx, this.mvz);
     this.cr = damp(this.cr, s.crouch === 2 ? 1.4 : s.crouch ? 1 : 0, 9, dt); this.aim = damp(this.aim, s.aim ? 1 : 0, 14, dt); this.kick = damp(this.kick, 0, 16, dt); this.flinch = damp(this.flinch, 0, 8, dt); this.sway += dt; this.throwT = Math.max(0, this.throwT - dt);

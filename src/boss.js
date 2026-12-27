@@ -16,7 +16,7 @@ function shove(a, t, f, dmg) { if (!t.on) { const dx = t.pos.x - a.pos.x, dz = t
 export function mystic(a, dt) {
   if (G.duel?.a === a || G.fin?.a === a) return; const now = G.time, c = a.ch, w = WEP[a.weapon]; a.skip ||= new Map(); a.cd -= dt; a.lean = a.lx = a.lz = 0; a.crouch = false;
   if ((a.bT = (a.bT || 0) - dt) <= 0) {
-    a.bT = .4; let b = null, bs = 1e9; for (const t of G.agents) { if (!t.alive || t.fac === a.fac || G.armored(t.on) || now < (a.skip.get(t) || 0)) continue; const s = Math.hypot(t.pos.x - a.pos.x, t.pos.z - a.pos.z) + Math.abs(t.pos.y - a.pos.y) * 4 - (t === a.target ? 4 : 0) - (t.isPlayer && t.hero?.mys ? 22 : 0); if (s < bs) { bs = s; b = t; } } a.target = b;
+    a.bT = .4; let b = null, bs = 1e9; for (const t of G.agents) { if (!t.alive || t.fac === a.fac || G.armored(t.on) || now < (a.skip.get(t) || 0)) continue; const s = Math.hypot(t.pos.x - a.pos.x, t.pos.z - a.pos.z) + Math.abs(t.pos.y - a.pos.y) * 4 - (t === a.target ? 4 : 0) - (t.human && t.hero?.mys ? 22 : 0); if (s < bs) { bs = s; b = t; } } a.target = b;
     if (b) { const d = Math.hypot(b.pos.x - a.pos.x, b.pos.z - a.pos.z); a.direct = d < 16 && Math.abs(b.pos.y - a.pos.y) < .6 && walkLine(a.pos.x, a.pos.z, b.pos.x, b.pos.z); if (a.direct) a.path = null; else if (!a.path || now > (a.rpT || 0)) { a.rpT = now + (d > 40 ? 3 : 1.2); if (!a.go(b.pos.x, b.pos.z)) a.skip.set(b, now + 5); } }
   }
   const t = a.target?.alive ? a.target : null; let wx = 0, wz = 0, dx = 0, dz = 0, d = 99, see = false; if (t) { dx = t.pos.x - a.pos.x; dz = t.pos.z - a.pos.z; d = Math.hypot(dx, dz) || .01; see = d < 30 && los(a.pos.x, a.pos.y + 1.4, a.pos.z, t.pos.x, t.pos.y + 1.2, t.pos.z); }

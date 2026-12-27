@@ -19,3 +19,7 @@ npm run dev     # same, with a local server that rebuilds on reload
 ```
 
 The source is in `src/`. Built with three.js and esbuild.
+
+## Play together
+
+Up to 4 players on the same side, each on their own computer. Choose **Play together**, then **Host** to get a 5 character code. Friends choose **Play together**, type the code and press **Join**, before or during the battle. The host's computer runs the battle, so it has to stay open. Needs an internet connection. Everything else works offline.

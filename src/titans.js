@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { Kit } from './kit.js';
 import { G, V, clamp, lerp, damp, dampAng, rand, wrap, moveCircle, groundAt, los, nearestFree, isFree, flowPath, flowDist } from './core.js';
 import { WEP, fireBolt, explode, hurt } from './agents.js';
-import { shell, mount, dismount } from './machines.js';
+import { shell, mount, dismount, hurtMachine } from './machines.js';
 import { POSTS } from './world.js';
 import { fx } from './fx.js';
 import { sfx } from './audio.js';
@@ -74,14 +74,19 @@ let pool = null;
 export function startTitans() {
   if (!pool) { pool = ['c', 'd'].flatMap(st => [{ kind: 'tank', ...tankModel(st) }, { kind: 'walk', ...walkerModel(st) }]); for (const m of pool) { G.scene.add(m.g); m.pos = V(); m.vel = V(); } }
   for (const m of pool) {
-    const W = m.kind === 'walk'; Object.assign(m, { titan: 1, sideOf: G.side.r === m.st ? 'r' : 'o', yaw: 0, hy: 0, gp: 0, hp: 1, max: W ? 3000 : 1500, user: null, heat: 0, hot: false, cd: 0, cd2: 0, side: 0, back: W ? rand(55, 75) : 0, r: W ? 2.5 : 2, ay: W ? m.H : 1.4, camH: W ? m.H + 3.4 : 3.6, camD: W ? 14 : 8, dead: false, ft: 0, idle: 0, in: {}, hits: [], charge: null, tick, hurt: harm }); m.g.visible = false; if (!m.back) place(m); G.machines.push(m); }
+    const W = m.kind === 'walk'; Object.assign(m, { titan: 1, sideOf: G.side.r === m.st ? 'r' : 'o', yaw: 0, hy: 0, gp: 0, hp: 1, max: W ? 3000 : 1500, user: null, heat: 0, hot: false, cd: 0, cd2: 0, side: 0, back: W ? rand(55, 75) : 0, r: W ? 2.5 : 2, ay: W ? m.H : 1.4, camH: W ? m.H + 3.4 : 3.6, camD: W ? 14 : 8, dead: false, ft: 0, idle: 0, in: {}, hits: [], charge: null, tick, hurt: harm }); m.g.visible = false; if (!m.back) placeTitan(m); G.machines.push(m); }
 }
 export function clearTitans() { for (const m of pool || []) { m.g.visible = false; m.user = null; } }
-function place(m) {
+/** Sets a machine down: at a given spot, or a good one near its side's post. */
+export function placeTitan(m, at) {
+  if (at) return setDown(m, at, at.yaw);
   const hm = POSTS.find(p => p.home === m.st) || POSTS[0], vf = G.level.vflow[POSTS.indexOf(hm)], W = m.kind === 'walk', t = V(); let best = null, bs = -1e9;
   for (let i = 0; i < 160; i++) { const a = rand(0, 6.3), q = rand(9, 30), x = hm.x + Math.sin(a) * q, z = hm.z + Math.cos(a) * q; if (!isFree(x, z)) continue; t.set(x, W ? 3.6 : 0, z); moveCircle(t, W ? 2.6 : 2.3, 3); let s = -Math.hypot(t.x - x, t.z - z) * 20 - Math.abs(x) * .1 - (vf && flowDist(vf, x, z) > 1e8 ? 30 : 0) + rand(0, 3); for (const o of G.machines) if (o !== m && o.pos && o.back <= 0 && Math.hypot(o.pos.x - x, o.pos.z - z) < 7) s -= 40; if (s > bs) { bs = s; best = { x, z }; } }
-  best ||= nearestFree(hm.x + 8, hm.z); m.pos.set(best.x, groundAt(best.x, 1, best.z), best.z); m.vel.set(0, 0, 0); m.yaw = m.hy = Math.atan2(-best.x * .4, -best.z); Object.assign(m, { hp: m.max, dead: false, ft: 0, back: 0, heat: 0, hot: false, user: null, idle: 0, charge: null, by: 0 }); m.g.visible = true; m.g.position.set(0, 0, 0); m.g.quaternion.identity(); m.hull.position.set(best.x, m.pos.y + (m.H || 0), best.z); m.hull.rotation.set(0, m.yaw, 0); m.rig?.reset(m.pos, m.yaw);
+  best ||= nearestFree(hm.x + 8, hm.z); setDown(m, best);
   if (W && G.battle?.on) { sfx.horn(); hud.event(m.sideOf === 'r' ? `Our ${m.n} walker has landed at ${hm.n}. Get in!` : `Enemy ${m.n} walker on the field`, m.sideOf); }
+}
+function setDown(m, best, yaw) {
+  const W = m.kind === 'walk'; m.pos.set(best.x, groundAt(best.x, 1, best.z), best.z); m.vel.set(0, 0, 0); m.yaw = m.hy = yaw ?? Math.atan2(-best.x * .4, -best.z); Object.assign(m, { hp: m.max, dead: false, ft: 0, back: 0, heat: 0, hot: false, user: null, idle: 0, charge: null, by: 0 }); m.g.visible = true; m.g.position.set(0, 0, 0); m.g.quaternion.identity(); m.hull.position.set(best.x, m.pos.y + (m.H || 0), best.z); m.hull.rotation.set(0, m.yaw, 0); m.rig?.reset(m.pos, m.yaw);
 }
 /* ---------- being shot ---------- */
 function harm(dmg, src, leg, blast) {
@@ -89,21 +94,21 @@ function harm(dmg, src, leg, blast) {
   m.hp -= dmg * (blast ? 1 : m.kind === 'walk' ? .16 : .3) * (leg != null ? .5 : 1); if (m.user?.isPlayer) { fx.shake = Math.max(fx.shake, .15); hud.hurt(src?.pos || null, Math.min(6, dmg * .1)); } if (m.hp <= 0) return destroy(m, src);
   if (leg != null && m.rig) { const l = m.rig.legs[leg]; if (l && !l.off) { l.hp0 -= dmg * (blast ? 1 : .4); if (l.hp0 <= 0) breakLeg(m, l, src); } }
 }
-function breakLeg(m, l, src) { l.off = true; l.lo.visible = l.ft.visible = false; fx.explode(l.knee.x, l.knee.y, l.knee.z, 1); sfx.boom(l.knee, .9); for (let i = 0; i < 10; i++) fx.hit(l.knee.x + rand(-.5, .5), l.knee.y + rand(-.5, .5), l.knee.z + rand(-.5, .5), m.st); if (src?.isPlayer) G.score?.(25, 'Leg destroyed'); if (m.rig.lost >= m.need) destroy(m, src); else if (m.user?.isPlayer) hud.toast('Leg lost!'); }
-function destroy(m, src) {
-  if (m.dead) return; m.dead = true; m.hp = 0; m.ft = .001; m.back = m.kind === 'walk' ? 150 : 100; const u = m.user, p = m.pos; a1.set(p.x - (src?.pos?.x ?? p.x + 1), 0, p.z - (src?.pos?.z ?? p.z)).normalize(); m.fx = a1.x || 1; m.fz = a1.z; if (u) { dismount(u); u.safeT = 0; if (u.isPlayer) { u.hp = Math.max(1, Math.min(u.hp, u.maxHp * .4)); u.safeT = G.time + 2.5; u.vy = 7; u.pos.y += .2; u.vel.set(rand(-5, 5), 0, rand(-5, 5)); u.pushT = G.time + .8; hud.toast('Thrown clear!'); } else { u.hp = Math.min(u.hp, 1); hurt(u, 999, src); } }
-  if (src?.isPlayer) G.score?.(m.kind === 'walk' ? 100 : 50, m.kind === 'walk' ? 'Walker destroyed' : 'Tank destroyed');
+export function breakLeg(m, l, src) { l.off = true; l.lo.visible = l.ft.visible = false; fx.explode(l.knee.x, l.knee.y, l.knee.z, 1); sfx.boom(l.knee, .9); for (let i = 0; i < 10; i++) fx.hit(l.knee.x + rand(-.5, .5), l.knee.y + rand(-.5, .5), l.knee.z + rand(-.5, .5), m.st); G.scoreFor(src, 25, 'Leg destroyed'); if (m.rig.lost >= m.need && !G.net.guest) destroy(m, src); else if (m.user?.isPlayer) hud.toast('Leg lost!'); }
+export function destroy(m, src) {
+  if (m.dead) return; if (G.net.on) { G.net.dead(m, src); if (G.net.rec) return G.net.quiet(() => destroy(m, src)); } m.dead = true; m.hp = 0; m.ft = .001; m.back = m.kind === 'walk' ? 150 : 100; const u = m.user, p = m.pos; a1.set(p.x - (src?.pos?.x ?? p.x + 1), 0, p.z - (src?.pos?.z ?? p.z)).normalize(); m.fx = a1.x || 1; m.fz = a1.z; if (u) { dismount(u); u.safeT = 0; if (u.isPlayer) { u.hp = Math.max(1, Math.min(u.hp, u.maxHp * .4)); u.safeT = G.time + 2.5; u.vy = 7; u.pos.y += .2; u.vel.set(rand(-5, 5), 0, rand(-5, 5)); u.pushT = G.time + .8; hud.toast('Thrown clear!'); } else if (!u.puppet) { u.hp = Math.min(u.hp, 1); hurt(u, 999, src); } }
+  G.scoreFor(src, m.kind === 'walk' ? 100 : 50, m.kind === 'walk' ? 'Walker destroyed' : 'Tank destroyed');
   if (m.kind === 'walk') { hud.event(m.sideOf === 'r' ? `We lost the ${m.n}` : `Enemy ${m.n} is coming down!`, m.sideOf === 'r' ? 'o' : 'r'); sfx.horn(); explode(p.x, p.y + m.H, p.z, 4, 60, src?.alive ? src : null, 1.6); } else { explode(p.x, p.y + 1, p.z, 7, 150, src?.alive ? src : null, 1.7); m.hull.rotation.z = rand(-.15, .15); m.head.rotation.set(.1, m.head.rotation.y + .6, .2); m.head.position.x = .5; }
 }
 /* ---------- every frame ---------- */
 function tick(dt) {
-  const m = this; if (m.ft) return dying(m, dt); if (m.back > 0) { m.back -= dt; if (m.back <= 0 && G.battle?.on && !G.battle.over) place(m); else if (m.back <= 0) m.back = 1; return; }
+  const m = this; if (m.ft) return dying(m, dt); if (m.back > 0) { if (G.net.guest) return; m.back -= dt; if (m.back <= 0 && G.battle?.on && !G.battle.over) placeTitan(m); else if (m.back <= 0) m.back = 1; return; }
   const I = m.in, p = m.pos, W = m.kind === 'walk', u = m.user, lame = W ? 1 - m.rig.lost / m.need * .5 : 1; m.cd2 -= dt; let wv = 0, ws = 0;
   if (u) { m.idle = 0; if (I.f || I.s) m.yaw += clamp(wrap(I.yaw - m.yaw) * 3, -1, 1) * (W ? .75 : 1.5) * dt; wv = (I.f || 0) * (W ? I.boost ? 5.6 : 4 : I.boost ? 11 : 8) * lame; ws = (I.s || 0) * (W ? 2 : m.st === 'c' ? 5 : 2); } else m.idle += dt;
-  const s = Math.sin(m.yaw), c = Math.cos(m.yaw), k = 1 - Math.exp(-(W ? 1.8 : 2.6) * dt); m.vel.x += (s * wv - c * ws - m.vel.x) * k; m.vel.z += (c * wv + s * ws - m.vel.z) * k; const sp = Math.hypot(m.vel.x, m.vel.z), ox = p.x, oz = p.z;
-  if (sp > .05) { a1.set(p.x, W ? p.y + 3.4 : p.y, p.z); const n = Math.ceil(sp * dt / .3) || 1; if (!W && u && sp > 1 && (m.cr = (m.cr || 0) + dt) > .1) { m.cr = 0; G.crush(p.x + m.vel.x / sp * 2, p.z + m.vel.z / sp * 2, 1.5, p.y + 2.2, u); } for (let i = 0; i < n; i++) { a1.x += m.vel.x * dt / n; a1.z += m.vel.z * dt / n; moveCircle(a1, W ? 2.4 : 1.75, W ? 5 : 2.2); } p.x = a1.x; p.z = a1.z; m.real = damp(m.real || 0, Math.hypot(p.x - ox, p.z - oz) / dt, 4, dt); } else m.real = damp(m.real || 0, 0, 4, dt);
-  for (const o of G.machines) if (o !== m && o.titan && !o.beast && o.back <= 0) { const dx = p.x - o.pos.x, dz = p.z - o.pos.z, dd = Math.hypot(dx, dz), R = m.r + o.r; if (dd < R && dd > .01) { p.x += dx / dd * (R - dd) * .5; p.z += dz / dd * (R - dd) * .5; } }
-  if (u && I.tx != null) { const dx = I.tx - p.x, dz = I.tz - p.z, tr = W ? 1.5 : 2; m.hy += clamp(wrap(Math.atan2(dx, dz) - m.hy) * 5, -tr, tr) * dt; m.gp = damp(m.gp, clamp(Math.atan2(I.ty - p.y - (W ? m.H + (m.st === 'd' ? 2.9 : .7) : 1.95), Math.hypot(dx, dz)), W ? -.9 : -.2, .5), 6, dt); } else if (!u) m.hy = dampAng(m.hy, m.yaw, 1, dt);
+  const nt = G.net.on && G.net.drives(m); if (nt) G.net.move(m, dt); const s = Math.sin(m.yaw), c = Math.cos(m.yaw), k = 1 - Math.exp(-(W ? 1.8 : 2.6) * dt); if (!nt) { m.vel.x += (s * wv - c * ws - m.vel.x) * k; m.vel.z += (c * wv + s * ws - m.vel.z) * k; } const sp = Math.hypot(m.vel.x, m.vel.z), ox = p.x, oz = p.z;
+  if (sp > .05 && !nt) { a1.set(p.x, W ? p.y + 3.4 : p.y, p.z); const n = Math.ceil(sp * dt / .3) || 1; if (!W && u && sp > 1 && (m.cr = (m.cr || 0) + dt) > .1) { m.cr = 0; G.crush(p.x + m.vel.x / sp * 2, p.z + m.vel.z / sp * 2, 1.5, p.y + 2.2, u); } for (let i = 0; i < n; i++) { a1.x += m.vel.x * dt / n; a1.z += m.vel.z * dt / n; moveCircle(a1, W ? 2.4 : 1.75, W ? 5 : 2.2); } p.x = a1.x; p.z = a1.z; m.real = damp(m.real || 0, Math.hypot(p.x - ox, p.z - oz) / dt, 4, dt); } else m.real = damp(m.real || 0, 0, 4, dt);
+  if (!nt) for (const o of G.machines) if (o !== m && o.titan && !o.beast && o.back <= 0) { const dx = p.x - o.pos.x, dz = p.z - o.pos.z, dd = Math.hypot(dx, dz), R = m.r + o.r; if (dd < R && dd > .01) { p.x += dx / dd * (R - dd) * .5; p.z += dz / dd * (R - dd) * .5; } }
+  if (u && I.tx != null) { const dx = I.tx - p.x, dz = I.tz - p.z, tr = W ? 1.5 : 2; m.hy += clamp(wrap(Math.atan2(dx, dz) - m.hy) * 5, -tr, tr) * dt; m.gp = damp(m.gp, clamp(Math.atan2(I.ty - p.y - (W ? m.H + (m.st === 'd' ? 2.9 : .7) : 1.95), Math.hypot(dx, dz)), W ? -.9 : -.2, .5), 6, dt); } else if (!u && !nt) m.hy = dampAng(m.hy, m.yaw, 1, dt);
   if (W) {
     let y = 0, n = 0; for (const l of m.rig.legs) if (!l.off) { y += l.t < 1 ? Math.min(l.a.y, l.b.y) : l.p.y; n++; } p.y = damp(p.y, y / (n || 1), 3, dt); m.bob = (m.bob || 0) + dt * (1 + sp); const hurtK = m.rig.lost ? 1 : 0; m.hull.position.set(p.x, p.y + m.H * (hurtK ? .88 : 1) + Math.sin(m.bob * 1.6) * .12, p.z); m.hull.rotation.set(hurtK * .1 + Math.sin(m.bob * .8) * .02, m.yaw, Math.cos(m.bob * .8) * .025 + hurtK * .08); m.head.rotation.y = m.hy - m.yaw; m.gun.rotation.x = -m.gp; m.hull.updateMatrixWorld(true);
     m.rig.update(dt, m.hull, p, m.yaw, m.vel, l => {
@@ -117,8 +122,8 @@ function tick(dt) {
     m.hits.length = 0; for (const [x, y2, z, r] of m.ball) { a2.set(x, y2, z).applyMatrix4(m.hull.matrixWorld); m.hits.push({ x: a2.x, y: a2.y, z: a2.z, r }); }
   }
   if (m.user !== u) return; if (u) { u.pos.copy(p); u.vel.copy(m.vel); u.speed = sp; u.ch.root.visible = false; u.ch.root.position.copy(p); u.yaw = m.yaw; if (I.fire) cannon(m, u, I); if (I.alt) chain(m, u, I); }
-  if (m.charge && G.time > m.charge.t) { const q = m.charge, l = m.rig.legs[q.leg], s2 = q.src?.alive ? q.src : null; m.charge = null; explode(l.p.x, l.p.y + 1.4, l.p.z, 4, 120, s2, 1.1); if (!l.off) m.hurt(900, s2, q.leg, 1); } else if (m.charge && Math.sin(G.time * 18) > .6) { const l = m.rig.legs[m.charge.leg]; fx.flash(l.p.x, l.p.y + 1.4, l.p.z, 1, 'd'); }
-  m.in = {}; if (!u && G.battle?.on && !G.battle.over && G.state !== 'menu') { const P = G.player, mine = m.sideOf === 'r', by = P?.alive && mine && Math.hypot(P.pos.x - p.x, P.pos.z - p.z) < 18; if (m.idle > (mine ? by ? 40 : W ? 22 : 30 : W ? 4 : 18)) { m.idle = 0; G.crew?.(m); } }
+  if (m.charge && G.time > m.charge.t) { const q = m.charge, l = m.rig.legs[q.leg], s2 = q.src?.alive ? q.src : null; m.charge = null; G.net.shared(p, () => explode(l.p.x, l.p.y + 1.4, l.p.z, 4, 120, s2, 1.1)); if (!l.off) hurtMachine(m, 900, s2, q.leg, 1); } else if (m.charge && Math.sin(G.time * 18) > .6) { const l = m.rig.legs[m.charge.leg]; fx.flash(l.p.x, l.p.y + 1.4, l.p.z, 1, 'd'); }
+  m.in = {}; if (!u && !G.net.guest && G.battle?.on && !G.battle.over && G.state !== 'menu') { const P = G.player, mine = m.sideOf === 'r', by = P?.alive && mine && Math.hypot(P.pos.x - p.x, P.pos.z - p.z) < 18; if (m.idle > (mine ? by ? 40 : W ? 22 : 30 : W ? 4 : 18)) { m.idle = 0; G.crew?.(m); } }
 }
 function dying(m, dt) {
   m.ft += dt; const p = m.pos; if (m.kind === 'walk') { // topples over like a tree
@@ -136,13 +141,13 @@ function chain(m, u, I) { const w = WEP[m.kind + '2']; if (m.cd2 > 0 || m.hot) r
 /* ---------- crews ---------- */
 export function crewAI(a) {
   const m = a.on, now = G.time, p = m.pos, W = m.kind === 'walk', g = a.goal ?? 2, post = G.battle.posts[g], pd = Math.hypot(post.x - p.x, post.z - p.z), dt = 1 / 60; a.ch.root.visible = false;
-  if (now > (a.tT || 0)) { a.tT = now + .5; let b = null, bs = 1e9; for (const t of G.beast?.user.alive ? [...G.agents, G.beast.user] : G.agents) { if (!t.alive || t.fac === a.fac || now < (t.safeT || 0)) continue; const dd = Math.hypot(t.pos.x - p.x, t.pos.z - p.z); if (dd > 80 * (G.vis || 1) || dd < (W ? 3 : 0)) continue; const s = dd - (t === a.target ? 8 : 0) - (t.on?.titan ? 25 : 0) - (t.isPlayer ? 3 : 0); if (s < bs && los(p.x, p.y + m.ay + .6, p.z, t.pos.x, t.pos.y + (t.on?.ay || 1.2), t.pos.z)) { bs = s; b = t; } } a.target = b; a.vis = !!b; }
+  if (now > (a.tT || 0)) { a.tT = now + .5; let b = null, bs = 1e9; for (const t of G.beast?.user.alive ? [...G.agents, G.beast.user] : G.agents) { if (!t.alive || t.fac === a.fac || now < (t.safeT || 0)) continue; const dd = Math.hypot(t.pos.x - p.x, t.pos.z - p.z); if (dd > 80 * (G.vis || 1) || dd < (W ? 3 : 0)) continue; const s = dd - (t === a.target ? 8 : 0) - (t.on?.titan ? 25 : 0) - (t.human ? 3 : 0); if (s < bs && los(p.x, p.y + m.ay + .6, p.z, t.pos.x, t.pos.y + (t.on?.ay || 1.2), t.pos.z)) { bs = s; b = t; } } a.target = b; a.vis = !!b; }
   if (now > (a.vpT || 0)) { a.vpT = now + .4; a.vp = flowPath(G.level.vflow[g], p.x, p.z, 16) || (W ? flowPath(G.level.flow[g][1], p.x, p.z, 16) : null); }
   const t = a.target?.alive ? a.target : null, q = a.vp && (a.vp.find(w => Math.hypot(w.x - p.x, w.z - p.z) > (W ? 5 : 4)) || a.vp.at(-1)), td = t ? Math.hypot(t.pos.x - p.x, t.pos.z - p.z) : 99, I = m.in; I.yaw = m.yaw; const hold = pd < (W ? 13 : 16) || (t && (td < 14 || (t.on?.titan && td < 28)));
   if (q && !hold) { I.yaw = Math.atan2(q.x - p.x, q.z - p.z); const e = Math.abs(wrap(I.yaw - m.yaw)); I.f = e < .5 ? t && td < 40 ? .65 : 1 : e < 1.2 ? .35 : .06; }
   if (now < (a.revT || 0)) { I.f = -.8; I.yaw = m.yaw + a.revS * .6; } else if (I.f > .3 && (m.real || 0) < .5) { if ((a.jam = (a.jam || 0) + dt) > 2) { a.jam = 0; a.revT = now + 1.5; a.revS = Math.random() < .5 ? -1 : 1; G.crush(p.x + Math.sin(m.yaw) * 2.5, p.z + Math.cos(m.yaw) * 2.5, 2.4, 3.6, a); } } else a.jam = 0;
   if (t) {
-    const v = t.vel || m.vel, k = td / WEP[m.kind].v; I.tx = t.pos.x + v.x * k; I.tz = t.pos.z + v.z * k; I.ty = t.pos.y + (t.on?.ay || .5); I.sp = t.isPlayer ? [.05, .036, .026][G.diff] : .034;
+    const v = t.vel || m.vel, k = td / WEP[m.kind].v; I.tx = t.pos.x + v.x * k; I.tz = t.pos.z + v.z * k; I.ty = t.pos.y + (t.on?.ay || .5); I.sp = t.human ? [.05, .036, .026][G.diff] : .034;
     if (Math.abs(wrap(Math.atan2(t.pos.x - p.x, t.pos.z - p.z) - m.hy)) < .12) { if (now > (a.cnT || 0)) { I.fire = 1; if (m.cd <= 0) a.cnT = now + (W ? rand(1.1, 2.4) : rand(2, 3.4)); } else if (td < 70) { if ((a.bst = (a.bst || 0) - dt) < -1.2) a.bst = rand(.6, 1.4); if (a.bst > 0) { I.ty = t.pos.y + (t.on?.ay || 1.1); I.alt = 1; } } }
   } else { I.tx = p.x + Math.sin(m.yaw) * 30; I.tz = p.z + Math.cos(m.yaw) * 30; I.ty = p.y + m.ay; }
   if (post.own === a.fac && pd < 24 && !post.busy) a.goalT = 0;
@@ -152,7 +157,7 @@ export function playerTitan(p, m, mx, mz, cam, ms, key, at) { Object.assign(m.in
 /* ---------- what E does beside one ---------- */
 export function titanAct(p, m) {
   const foe = m.user ? m.user.fac !== 'r' : false, what = m.kind === 'walk' ? m.n + ' walker' : m.n; if (m.user?.isPlayer) return null;
-  if (!foe) { if (p.cls === 'eng' && m.hp < m.max * .9 && !m.user) return { id: m, hold: 2, label: `Repair ${what}`, fn: () => { m.hp = m.max; m.rig?.reset(m.pos, m.yaw); G.score?.(20, 'Repair'); sfx.pickup(); } }; return { id: m, hold: 0, tap: 1, label: m.user ? `Take over the ${what}` : `Drive the ${what}`, fn: () => { if (m.user) { const u = m.user; dismount(u); u.noRide = G.time + 30; } mount(p, m); sfx.mount(); hud.hint('Left mouse: cannon.  Right mouse: rapid guns.  Shift: faster.  E: get out'); } }; }
+  if (!foe) { if (p.cls === 'eng' && m.hp < m.max * .9 && !m.user) return { id: m, hold: 2, label: `Repair ${what}`, fn: () => { m.hp = m.max; m.rig?.reset(m.pos, m.yaw); if (G.net.guest) G.net.repair(m); G.score?.(20, 'Repair'); sfx.pickup(); } }; return { id: m, hold: 0, tap: 1, label: m.user ? `Take over the ${what}` : `Drive the ${what}`, fn: () => { if (m.user) { const u = m.user; dismount(u); u.noRide = G.time + 30; } mount(p, m); sfx.mount(); hud.hint('Left mouse: cannon.  Right mouse: rapid guns.  Shift: faster.  E: get out'); } }; }
   if (p.hero?.mys) return { id: m, hold: 0, tap: 1, label: 'Leap up and cut it open', fn: () => cutIn(p, m) };
   if (m.kind === 'walk' && p.nades > 0 && !m.charge) { let b = null, bd = 4; for (const l of m.rig.legs) if (!l.off) { const dd = Math.hypot(l.p.x - p.pos.x, l.p.z - p.pos.z); if (dd < bd) { bd = dd; b = l; } } if (b) return { id: m, hold: 1, label: 'Plant a charge on the leg', fn: () => { p.nades--; m.charge = { t: G.time + 2.6, leg: b.i, src: p }; sfx.click(700); hud.toast('Charge set. Run!'); } }; }
   return null;
@@ -161,7 +166,7 @@ export function titanAct(p, m) {
 function cutIn(p, m) { p.cut = { m, t: 0, o: p.pos.clone(), k: 0, n: 0 }; p.guard = false; p.ch.attack(3); sfx.swing(); }
 export function cutStep(p, dt) {
   const C = p.cut, m = C.m; C.t += dt; p.safeT = G.time + .3; p.vel.set(0, 0, 0); p.vy = 0; p.air = true; const gone = m.dead || m.back > 0; a1.set(0, m.kind === 'walk' ? m.st === 'c' ? 2.9 : 3.9 : 2.4, -.4).applyMatrix4(m.hull.matrixWorld);
-  if (C.t < .9) { const u = C.t / .9; p.pos.lerpVectors(C.o, a1, ez(u)); p.pos.y += Math.sin(u * PI) * 3; } else { p.pos.copy(a1); if ((C.n -= dt) <= 0) { C.n = .32; p.ch.attack(C.k++ % 3); sfx.swing(); sfx.parry(); m.hurt(m.max * .045, p, null, 1); } for (let i = 0; i < 2; i++) fx.hit(p.pos.x + Math.sin(p.yaw) * .7 + rand(-.3, .3), p.pos.y + .2, p.pos.z + Math.cos(p.yaw) * .7 + rand(-.3, .3), G.side.r); fx.shake = Math.max(fx.shake, .15); }
+  if (C.t < .9) { const u = C.t / .9; p.pos.lerpVectors(C.o, a1, ez(u)); p.pos.y += Math.sin(u * PI) * 3; } else { p.pos.copy(a1); if ((C.n -= dt) <= 0) { C.n = .32; p.ch.attack(C.k++ % 3); sfx.swing(); sfx.parry(); hurtMachine(m, m.max * .045, p, null, 1); } for (let i = 0; i < 2; i++) fx.hit(p.pos.x + Math.sin(p.yaw) * .7 + rand(-.3, .3), p.pos.y + .2, p.pos.z + Math.cos(p.yaw) * .7 + rand(-.3, .3), G.side.r); fx.shake = Math.max(fx.shake, .15); }
   p.yaw += dt * .6; p.ch.pose({ vx: 0, vz: 0, aim: true, air: C.t < .9, pitch: -.4 }, dt); p.ch.root.position.copy(p.pos); p.ch.root.rotation.set(0, p.yaw, 0);
-  if (C.t > 2.9 || gone) { p.cut = null; if (!gone) m.hurt(1e6, p, null, 1); G.stop = .35; p.vy = 8; p.vel.set(Math.sin(p.yaw) * -9, 0, Math.cos(p.yaw) * -9); p.pushT = G.time + 1.2; p.safeT = G.time + 4; p.ch.attack(3); p.cd = .6; }
+  if (C.t > 2.9 || gone) { p.cut = null; if (!gone) hurtMachine(m, 1e6, p, null, 1); G.stop = .35; p.vy = 8; p.vel.set(Math.sin(p.yaw) * -9, 0, Math.cos(p.yaw) * -9); p.pushT = G.time + 1.2; p.safeT = G.time + 4; p.ch.attack(3); p.cd = .6; }
 }

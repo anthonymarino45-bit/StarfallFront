@@ -56,6 +56,8 @@ export class Agent {
   get h() { return this.crouch === 2 ? .98 : this.crouch ? 1.22 : 1.78; }
   eye() { return this.pos.y + (this.crouch ? 1.0 : 1.45); }
   ok() { return this.alive; }
+  /** Somebody real, here or on another computer. */
+  get human() { return !!(this.isPlayer || this.remote); }
   remove() { if (this.gone) return; G.scene.remove(this.ch.root); this.gone = true; (bodies[this.ch.kind] ||= []).push(this.ch); }
   go(x, z) { const p = findPath(this.pos.x, this.pos.z, x, z); this.path = p; this.pi = 0; this.dest = { x, z }; return !!p; }
 }
@@ -80,9 +82,9 @@ G.bolts = [];
 export function fireBolt(s, o, d, w, from, dmgK = 1) {
   if (G.bolts.length > 260) G.bolts.shift();
   G.bolts.push({ s, fac: s.fac, st: G.side[s.fac] || 'd', w, k: dmgK * (G.mods?.[s.fac]?.dmg || 1), x: o.x, y: o.y, z: o.z, dx: d.x, dy: d.y, dz: d.z, ex: from.x - o.x, ey: from.y - o.y, ez: from.z - o.z, gone: 0, own: s.isPlayer });
-  G.heard?.(s);
+  if (G.net.on) G.net.fired(s, o, d, w, from); G.heard?.(s);
   const wl = ray(o.x, o.y, o.z, d.x, d.y, d.z, w.range), t = wl ? wl.t : w.range;
-  for (const q of G.agents) if (q.fac !== s.fac && q.alive && !q.isPlayer) { a3.set(q.pos.x - o.x, q.pos.y + 1.2 - o.y, q.pos.z - o.z); const k = clamp(a3.dot(d), 0, t); a3.addScaledVector(d, -k); if (a3.length() < 1.7) q.supp = Math.min(1.2, q.supp + (w.pel ? .06 : w.auto || w.heat ? .13 : .22)); }
+  for (const q of G.agents) if (q.fac !== s.fac && q.alive && !q.human) { a3.set(q.pos.x - o.x, q.pos.y + 1.2 - o.y, q.pos.z - o.z); const k = clamp(a3.dot(d), 0, t); a3.addScaledVector(d, -k); if (a3.length() < 1.7) q.supp = Math.min(1.2, q.supp + (w.pel ? .06 : w.auto || w.heat ? .13 : .22)); }
 }
 export function updateBolts(dt) {
   const B = G.bolts, P = G.player; for (let i = B.length - 1; i >= 0; i--) {
@@ -97,14 +99,14 @@ export function updateBolts(dt) {
   }
 }
 export function hurt(a, dmg, src, head) {
-  if (!a.alive || !live()) return; if (src && src.fac === a.fac && src !== a) return; if (G.armored(a.on) && dmg < 900) return; if (G.time < (a.safeT || 0)) return; a.lastHit = G.time; a.ch.flinch = 1;
+  if (!a.alive || !live()) return; if (G.net.on && G.net.hurt(a, dmg, src, head)) return; if (src && src.fac === a.fac && src !== a) return; if (G.armored(a.on) && dmg < 900) return; if (G.time < (a.safeT || 0)) return; a.lastHit = G.time; a.ch.flinch = 1;
   if (a.isPlayer) { dmg *= dmg > 900 ? 1 : DM() * (src?.boss && !src.boss.mys ? .65 : 1); if (head) dmg *= .6; a.hp -= dmg; hud.hurt(src ? src.pos : null, dmg); sfx.hurt(); fx.shake = Math.max(fx.shake, .12); }
   else { a.hp -= dmg; if (src && src !== a && src.pos && !src.beast) a.hitBy = src; }
   if (src && src.isPlayer && src !== a) { hud.hit(head, a.hp <= 0); sfx.hit(head); } if (a.hp <= 0 && a.hero) return G.endHero(a, src); if (a.hp <= 0 && a.boss && src?.isPlayer && G.finish?.(a, src)) return; if (a.hp <= 0) die(a, src, head);
 }
 export function die(a, src, head) { a.hp = 0; a.alive = false; a.deadT = G.time; if (a.on) { const p = a.on; dismount(a); if (G.armored(p)) a.pos.y = groundAt(a.pos.x, p.pos.y + .5, a.pos.z); } a.ch.setWeapon(a.weapon); a.path = null; G.onDeath(a, src, head); }
 /* ---------- grenades ---------- */
-let ng, nm; export function throwNade(a, vx, vy, vz) { ng ||= new THREE.IcosahedronGeometry(.075, 1); nm ||= [0, 1].map(i => new THREE.MeshStandardMaterial({ color: 0x30343a, emissive: i ? 0xff5a20 : 0x30b8ff, emissiveIntensity: 1.6, roughness: .5 })); const m = new THREE.Mesh(ng, nm[G.side[a.fac] === 'c' ? 0 : 1]); m.castShadow = true; m.position.set(a.pos.x, a.pos.y + 1.6, a.pos.z); G.scene.add(m); G.nades.push({ m, v: V(vx, vy, vz), t: 2.4, src: a }); a.ch.throwT = .6; }
+let ng, nm; export function throwNade(a, vx, vy, vz) { ng ||= new THREE.IcosahedronGeometry(.075, 1); nm ||= [0, 1].map(i => new THREE.MeshStandardMaterial({ color: 0x30343a, emissive: i ? 0xff5a20 : 0x30b8ff, emissiveIntensity: 1.6, roughness: .5 })); const m = new THREE.Mesh(ng, nm[G.side[a.fac] === 'c' ? 0 : 1]); m.castShadow = true; m.position.set(a.pos.x, a.pos.y + 1.6, a.pos.z); G.scene.add(m); G.nades.push({ m, v: V(vx, vy, vz), t: 2.4, src: a }); a.ch.throwT = .6; if (G.net.on) G.net.threw(a, vx, vy, vz); }
 export function updateNades(dt) {
   for (let i = G.nades.length - 1; i >= 0; i--) {
     const n = G.nades[i]; n.t -= dt; n.v.y -= 11 * dt; const p = n.m.position, l = n.v.length() * dt; if (l > 1e-4) { a1.copy(n.v).normalize(); const h = ray(p.x, p.y, p.z, a1.x, a1.y, a1.z, l + .08); if (h) { a2.set(h.nx, h.ny, h.nz); const k = n.v.dot(a2); n.v.addScaledVector(a2, -1.4 * k).multiplyScalar(.55); } else p.addScaledVector(n.v, dt); } if (p.y < .07) { p.y = .07; n.v.y = Math.abs(n.v.y) * .3; n.v.x *= .8; n.v.z *= .8; }

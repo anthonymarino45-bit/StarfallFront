@@ -44,10 +44,10 @@ export function resetPosts() { if (vis) for (const v of vis) G.scene.remove(v.g)
 export function startBattle(side, o = {}) {
   clearBattle(); G.mods = o.mods || null; B.classes = o.classes || null; B.foes = o.foes || null; B.hk = 0; B.hn = 10; B.ek = 0; B.en = [28, 20, 14][G.diff]; B.boss = null; B.rival = 0; B.bossM = Math.random() < .5; G.side = { r: side, o: side === 'c' ? 'd' : 'c' }; G.time = 0; G.stats = { kills: 0, heads: 0, caps: 0, deaths: 0, pts: 0 }; G.lastBark = 0; resetAI(); if (!vis) buildPosts(); startMachines(); startTitans(); startBeast();
   B.posts = POSTS.map(p => { const own = p.home ? p.home === side ? 'r' : 'o' : null; return { ...p, own, cap: own === 'r' ? 1 : own === 'o' ? -1 : 0, nr: 0, no: 0, busy: false }; }); B.max = Math.max(o.r || 180, o.o || 180); if (o.r) B.max = Math.max(o.r, o.o); B.t = { r: o.r || B.max, o: o.o || B.max }; B.noPost = { r: 0, o: 0 }; B.wait = { r: [], o: [] }; B.push = { r: 2, o: 2 }; B.pushT = { r: 0, o: 0 }; B.on = true; B.cmd = 0; B.warn = {}; B.over = false; G.battle = B; B.lead = null;
-  for (let i = 0; i < B.size; i++) { if (i || G.diff < 2) spawnAI('r'); spawnAI('o'); } command(true);
+  if (o.net) return; for (let i = 0; i < B.size; i++) { if (i || G.diff < 2) spawnAI('r'); spawnAI('o'); } command(true);
 }
 /** Somebody climbs into an idle war machine. */
-G.crew = m => { if (m.back > 0 || m.dead || m.user) return; const f = m.sideOf, a = new Agent({ fac: f, cls: 'rifle', x: m.pos.x, y: m.pos.y, z: m.pos.z, yaw: m.yaw }); a.name = pick(NAMES); mount(a, m); assign(a, count(f)); };
+G.crew = m => { if (G.net.guest || m.back > 0 || m.dead || m.user) return; const f = m.sideOf, a = new Agent({ fac: f, cls: 'rifle', x: m.pos.x, y: m.pos.y, z: m.pos.z, yaw: m.yaw }); a.name = pick(NAMES); mount(a, m); assign(a, count(f)); };
 export function clearBattle() { clearTitans(); clearPowers(); clearBeast(); resetWeather(); for (const a of G.agents) { if (a.on) dismount(a); a.remove(); } G.agents.length = 0; for (const n of G.nades || []) G.scene.remove(n.m); G.nades = []; for (const d of G.drops || []) G.scene.remove(d.m); G.drops = []; G.bolts.length = 0; G.player = null; B.on = false; }
 export function spawnPoint(p, fac) { // somewhere open near the post, on the friendly side of it, away from enemies
   const hm = POSTS.find(q => q.home === G.side[fac]), an = Math.atan2(hm.x - p.x, hm.z - p.z); let best = null, bs = -1e9; for (let i = 0; i < 22; i++) { const a = p.home ? rand(0, 6.28) : an + rand(-1.5, 1.5), q = rand(4, p.r + 4), x = p.x + Math.sin(a) * q, z = p.z + Math.cos(a) * q; if (!isFree(x, z) || flowDist(G.level.flow[p.i][0], x, z) > 60) continue; let s = rand(0, 2); for (const o of G.agents) if (o.alive) { const d = Math.hypot(o.pos.x - x, o.pos.z - z); if (o.fac !== fac) s -= Math.max(0, 20 - d); else if (d < 1.2) s -= 8; } if (s > bs) { bs = s; best = { x, z }; } } best ||= nearestFree(p.x + 3, p.z + 3); return { ...best, y: floorAt(best.x, best.z) };
@@ -59,7 +59,7 @@ function spawnAI(fac) {
   const lead = fac === 'o' && B.ek >= B.en && !B.boss;
   const ps = B.posts.filter(p => canSpawn(p, fac)); if (!ps.length) return false; // usually the front-most posts
   const w = ps.map(p => { let d = 1e9; for (const q of B.posts) if (q.own !== fac) d = Math.min(d, Math.hypot(p.x - q.x, p.z - q.z)); return 1 / (30 + d) + (p.busy ? .01 : 0); }); let r = Math.random() * w.reduce((a, b) => a + b, 0), k = 0; while (k < ps.length - 1 && (r -= w[k]) > 0) k++;
-  const p = ps[k], s = spawnPoint(p, fac), q = MIX[mixI[fac]++ % MIX.length], a = new Agent({ fac, cls: lead ? 'hero' + G.side.o + (B.bossM ? 'm' : '') : (fac === 'r' ? B.classes : B.foes) && !(fac === 'r' ? B.classes : B.foes).includes(q) ? 'rifle' : q, ...s, yaw: Math.atan2(-p.x - s.x * .1, -p.z) || 0 }); a.name = pick(NAMES); a.safeT = G.time + 1.5; if (lead) { B.boss = a; B.bossM = !B.bossM; B.ek = 0; a.boss = CLS[a.cls]; a.name = a.boss.n.split(',')[0]; a.hp = a.maxHp = a.maxHp * .85; hud.banner(a.boss.n, 'An enemy special character has joined the battle'); sfx.post(-1); } assign(a, count(fac)); return true;
+  const p = ps[k], s = spawnPoint(p, fac), q = MIX[mixI[fac]++ % MIX.length], a = new Agent({ fac, cls: lead ? 'hero' + G.side.o + (B.bossM ? 'm' : '') : (fac === 'r' ? B.classes : B.foes) && !(fac === 'r' ? B.classes : B.foes).includes(q) ? 'rifle' : q, ...s, yaw: Math.atan2(-p.x - s.x * .1, -p.z) || 0 }); a.name = pick(NAMES); a.safeT = G.time + 1.5; if (lead) { B.boss = a; B.bossM = !B.bossM; B.ek = 0; a.boss = CLS[a.cls]; a.name = a.boss.n.split(',')[0]; a.hp = a.maxHp = a.maxHp * .85; hud.banner(a.boss.n, 'An enemy special character has joined the battle', 1); sfx.post(-1); } assign(a, count(fac)); return true;
 }
 /* ---------- each side's commander ---------- */
 const count = fac => { const n = B.posts.map(() => 0); for (const a of G.agents) if (a.alive && a.fac === fac && a.goal != null) n[a.goal]++; return n; };
@@ -70,7 +70,7 @@ function assign(a, n) {
 function command(all) { for (const f of ['r', 'o']) {
     if (all || G.time > B.pushT[f]) { // the main effort: one post both worth having and within reach, changed every so often
       B.pushT[f] = G.time + rand(40, 65); let bs = 1e9; B.posts.forEach((p, i) => { if (p.own === f) return; let d = 1e9; for (const q of B.posts) if (q.own === f) d = Math.min(d, Math.hypot(p.x - q.x, p.z - q.z)); const s = d + rand(0, 45) + (p.home ? 40 : 0) - (p.own ? 0 : 20); if (s < bs) { bs = s; B.push[f] = i; } });
-    } const n = count(f); for (const a of G.agents) { if (!a.alive || a.fac !== f || a.isPlayer || a.on?.kind === 'turret') continue; const p = B.posts[a.goal ?? 0], done = p.own === f && Math.abs(p.cap) > .99 && !(f === 'r' ? p.no : p.nr); if (all || a.goal == null || G.time > a.goalT || (done && n[a.goal] > 1 && Math.random() < .5)) assign(a, n); } } }
+    } const n = count(f); for (const a of G.agents) { if (!a.alive || a.fac !== f || a.human || a.on?.kind === 'turret') continue; const p = B.posts[a.goal ?? 0], done = p.own === f && Math.abs(p.cap) > .99 && !(f === 'r' ? p.no : p.nr); if (all || a.goal == null || G.time > a.goalT || (done && n[a.goal] > 1 && Math.random() < .5)) assign(a, n); } } }
 /* ---------- the player ---------- */
 export function spawnPlayer(cls, post) {
   const p = B.posts[post], s = spawnPoint(p, 'r'); if (G.player) { const o = G.player; o.isPlayer = false; o.wasPlayer = true; if (!o.gone) o.remove(); G.agents.splice(G.agents.indexOf(o), 1); }
@@ -100,17 +100,25 @@ const blast = (p, R, dmg) => { for (const a of [...G.agents]) { const d = Math.h
 function updateHero(dt) { const p = G.player; if (!p?.alive || !p.hero) return; if (p.slam && !p.air && p.vy <= 0) { p.slam = false; const s = p.safeT; p.safeT = G.time + .2; explode(p.pos.x, p.pos.y + .4, p.pos.z, 9, 320, p, 1.5); p.safeT = Math.max(s, G.time); fx.ring(p.pos.x, p.pos.y, p.pos.z, 0xff6a20, .7); fx.shake = 1; } p.hp -= p.maxHp / 75 * dt; if (p.hp <= 0) G.endHero(p); }
 /* ---------- deaths ---------- */
 G.onDeath = (a, src, head) => {
-  if (!B.on || B.over) return; B.t[a.fac] = Math.max(0, B.t[a.fac] - 1); const me = src && src.isPlayer && src !== a;
-  hud.kill(src && src !== a ? src : null, a, head); if (me) { G.stats.kills++; if (head) G.stats.heads++; if (src.hero) src.hp = Math.min(src.maxHp, src.hp + src.maxHp * .08); else if (B.hk < B.hn && ++B.hk === B.hn) { hud.banner('Special characters ready', `H: ${heroOf().n}   J: ${CLS['hero' + G.side.r + 'm'].n}`); sfx.fanfare(false); } score(head ? 15 : 10, head ? 'Headshot' : a.on ? 'Vehicle kill' : 'Enemy down'); }
-  if (a.fac === 'r' && !B.boss) B.ek++; if (a === B.boss) { B.boss = null; B.ek = 0; hud.event(`${a.name} is defeated`, 'r'); sfx.post(1); if (me) { score(50, 'Special character defeated'); if (!src.hero && B.hk < B.hn) { B.hk = Math.min(B.hn, B.hk + 4); if (B.hk === B.hn) hud.banner('Special characters ready', `H: ${heroOf().n}   J: ${CLS['hero' + G.side.r + 'm'].n}`); } } }
-  if (a.isPlayer) { G.stats.deaths++; G.killer = src && src !== a ? src : null; G.onPlayerDeath(); } else { B.wait[a.fac].push(G.time + rand(6, 13)); if (Math.random() < .22) drop(a.pos); }
+  if (!B.on || B.over) return; if (G.net.guest) { if (a.isPlayer) { G.net.ev(['d', src && src !== a ? src.beast ? -1 : src.nid || 0 : 0, head ? 1 : 0]); G.stats.deaths++; G.killer = src && src !== a ? src : null; G.onPlayerDeath(); } return; }
+  if (G.net.host) G.net.killed(a, src, head); B.t[a.fac] = Math.max(0, B.t[a.fac] - 1); const me = src && src.isPlayer && src !== a;
+  hud.kill(src && src !== a ? src : null, a, head); if (me) reward(a, src, head, a.on);
+  if (a.fac === 'r' && !B.boss) B.ek++; if (a === B.boss) { B.boss = null; B.ek = 0; hud.event(`${a.name} is defeated`, 'r'); sfx.post(1); }
+  if (a.isPlayer) { G.stats.deaths++; G.killer = src && src !== a ? src : null; G.onPlayerDeath(); } else { if (!a.remote) B.wait[a.fac].push(G.time + rand(6, 13)); if (Math.random() < .22) drop(a.pos); }
 };
+/** What the player gets for a kill. */
+export function reward(a, src, head, ride) {
+  G.stats.kills++; if (head) G.stats.heads++; if (src.hero) src.hp = Math.min(src.maxHp, src.hp + src.maxHp * .08); else if (B.hk < B.hn && ++B.hk === B.hn) { hud.banner('Special characters ready', `H: ${heroOf().n}   J: ${CLS['hero' + G.side.r + 'm'].n}`); sfx.fanfare(false); } score(head ? 15 : 10, head ? 'Headshot' : ride ? 'Vehicle kill' : 'Enemy down');
+  if (a.boss) { score(50, 'Special character defeated'); if (!src.hero && B.hk < B.hn) { B.hk = Math.min(B.hn, B.hk + 4); if (B.hk === B.hn) hud.banner('Special characters ready', `H: ${heroOf().n}   J: ${CLS['hero' + G.side.r + 'm'].n}`); } }
+}
 export const score = (n, why) => { G.stats.pts += n; hud.points(n, why); }; G.score = score;
+/** Points for whoever did it, on whichever computer they are. */
+G.scoreFor = (s, n, why, hk) => { if (G.net.guest) return; if (s?.isPlayer) score(n, why); else if (s?.remote) G.net.to(s.remote, ['sc', n, why, hk || 0]); };
 /* ---------- supplies ---------- */
-let kg, sg; function drop(pos) { kg ||= packMesh(0x5a6a5a, .75); put(kg, pos, 'kit', 25); }
+let kg, sg; function drop(pos) { put('kit', { x: pos.x + rand(-.5, .5), y: pos.y, z: pos.z + rand(-.5, .5) }, 25); }
 function packMesh(c, s) { const g = new THREE.Group(), m = new THREE.MeshStandardMaterial({ color: c, roughness: .5, metalness: .3 }), l = new THREE.MeshBasicMaterial({ color: new THREE.Color(.6, 2.4, 1.1) }); const b = (w, h, d, y, mt) => { const q = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mt); q.position.y = y; q.castShadow = true; g.add(q); }; b(.42, .2, .3, .1, m); b(.44, .03, .32, .12, l); b(.1, .05, .2, .22, m); b(.2, .012, .06, .208, l); b(.06, .012, .2, .208, l); g.scale.setScalar(s); return g; }
-function put(g, pos, type, life, fac, src) { const m = g.clone(); m.position.set(pos.x + rand(-.5, .5), pos.y + .02, pos.z + rand(-.5, .5)); m.rotation.y = rand(0, 6); G.scene.add(m); G.drops.push({ m, type, t: G.time + life, fac, src }); }
-G.supply = a => { sg ||= packMesh(0x3f6a70, 1.15); put(sg, a.pos, 'supply', 14, a.fac, a); };
+export function put(type, pos, life, fac, src) { if (type === 'kit') { kg ||= packMesh(0x5a6a5a, .75); if (G.net.host) G.net.ev(['dr', pos.x, pos.y, pos.z].map(v => typeof v === 'number' ? Math.round(v * 100) / 100 : v)); } else sg ||= packMesh(0x3f6a70, 1.15); const m = (type === 'kit' ? kg : sg).clone(); m.position.set(pos.x, pos.y + .02, pos.z); m.rotation.y = rand(0, 6); G.scene.add(m); G.drops.push({ m, type, t: G.time + life, fac, src }); }
+G.supply = a => { if (G.net.on) G.net.power('sup', a, 0); put('supply', a.pos, 14, a.fac, a); };
 function ammo(p, k) { for (const w of p.slotsW) { const i = p.inv[w], W = WEP[w], m = W.res; i.f = (i.f || 0) + m * k; const n = Math.floor(i.f); i.f -= n; i.res = Math.min(m, i.res + n); } }
 function drops(dt) {
   const P = G.player; for (let i = G.drops.length - 1; i >= 0; i--) {
@@ -123,6 +131,7 @@ function drops(dt) {
 /* ---------- each frame ---------- */
 export function updateBattle(dt) {
   if (!B.on) return; postVis(dt); if (B.over || !live()) return; const P = G.player;
+  if (G.net.guest) { const n = { r: 0, o: 0 }; for (const p of B.posts) if (p.own) n[p.own]++; B.n = n; clock(n); drops(dt); G.net.shared(P?.pos, () => updateHero(dt)); mood(P, dt); return; }
   for (const p of B.posts) {
     p.nr = p.no = 0; for (const a of G.agents) if (a.alive && !G.armored(a.on) && Math.abs(a.pos.y - p.y) < 3.2 && Math.hypot(a.pos.x - p.x, a.pos.z - p.z) < p.r) p[a.fac === 'r' ? 'nr' : 'no']++;
     const net = clamp(p.nr - p.no, -3, 3), was = p.cap, mine = P?.alive && Math.hypot(P.pos.x - p.x, P.pos.z - p.z) < p.r; let v = 0; if (net) v = Math.sign(net) * (.085 + .035 * Math.abs(net)); else if (!p.nr && !p.no) { const h = p.own === 'r' ? 1 : p.own === 'o' ? -1 : 0; v = clamp(h - p.cap, -.06, .06); if (Math.abs(h - p.cap) < .06 * dt) { p.cap = h; v = 0; } }
@@ -137,14 +146,19 @@ export function updateBattle(dt) {
     for (const lim of [75, 30, 10]) { const k = f + lim; if (B.t[f] <= lim && !B.warn[k]) { B.warn[k] = 1; hud.event(f === 'r' ? `${lim} reinforcements left` : `Enemy down to ${lim} reinforcements`, e); } }
     const alive = G.agents.reduce((q, a) => q + (a.alive && a.fac === f), 0), W = B.wait[f], cap = B.size + (f === 'r' && G.diff < 2 ? 1 : 0); if (W.length && G.time > W[0] && alive < Math.min(cap, Math.ceil(B.t[f])) && spawnAI(f)) W.shift(); else if (!W.length && alive < Math.min(cap - (f === 'r' ? 1 : 0), Math.ceil(B.t[f])) && G.time > 20) W.push(G.time + 3); while (W.length > cap) W.pop();
     if (B.t[f] <= 0 || B.noPost[f] > 20) { B.over = true; B.why = B.t[f] <= 0 ? 'tickets' : 'posts'; return G.onEnd(f === 'o'); } }
-  hud.timer(n.r ? n.o ? '' : 'HOLD EVERY POST' : 'RETAKE A COMMAND POST', n.r ? n.o ? 0 : 20 - B.noPost.o : 20 - B.noPost.r);
-  if ((B.cmd -= dt) < 0) { B.cmd = 2; command(); } drops(dt); updateHero(dt); if (B.rival && G.time > B.rival) { if (!P?.hero?.mys || B.boss) B.rival = 0; else { B.ek = B.en; B.bossM = true; if (spawnAI('o')) B.rival = 0; } }
+  clock(n);
+  if ((B.cmd -= dt) < 0) { B.cmd = 2; command(); } drops(dt); G.net.shared(P?.pos, () => updateHero(dt)); if (B.rival && G.time > B.rival) { if (!G.agents.some(a => a.human && a.alive && CLS[a.cls].mys) || B.boss) B.rival = 0; else { B.ek = B.en; B.bossM = true; if (spawnAI('o')) B.rival = 0; } }
+  mood(P, dt);
+}
+const clock = n => hud.timer(n.r ? n.o ? '' : 'HOLD EVERY POST' : 'RETAKE A COMMAND POST', n.r ? n.o ? 0 : 20 - B.noPost.o : 20 - B.noPost.r);
+/** How tense the music is. */
+function mood(P, dt) {
   let heat = 0; if (P) for (const a of G.agents) if (a.alive && a.fac === 'o' && d2(a.pos, P.pos) < 38) heat += .16; sfx.setIntensity(clamp(heat + (P && G.time - P.lastHit < 4 ? .4 : 0) + (Math.min(B.t.r, B.t.o) < 30 ? .3 : 0), .05, 1), dt);
 }
 /* ---------- what E does here ---------- */
 export function interactAt() {
   const p = G.player; if (!p?.alive) return null; if (p.on) return { id: p.on, hold: 0, tap: 1, label: 'Leave', fn: () => dismount(p) };
   let b = null, bd = 2.6; for (const m of G.machines) if (m.titan && !m.beast && m.back <= 0 && Math.hypot(m.pos.x - p.pos.x, m.pos.z - p.pos.z) < (m.kind === 'walk' ? 8.5 : 4)) { const t = titanAct(p, m); if (t) return t; } for (const m of G.machines) { if (m.titan) continue; const s = seat(m), d = Math.min(Math.hypot(s.x - p.pos.x, s.z - p.pos.z), Math.hypot((m.pos || m).x - p.pos.x, (m.pos || m).z - p.pos.z)); if (d < bd && Math.abs((m.pos || m).y - p.pos.y) < 2 && !(m.kind === 'skim' && m.back > 0)) { bd = d; b = m; } } if (!b) return null; const n = b.kind === 'turret' ? 'turret' : 'skimmer';
-  if (p.cls === 'eng' && !b.user && (b.hp < b.max - 1 || b.back > 0)) return { id: b, hold: 2, label: `Repair ${n}`, fn: () => { b.hp = b.max; b.back = 0; score(15, 'Repair'); sfx.pickup(); } };
+  if (p.cls === 'eng' && !b.user && (b.hp < b.max - 1 || b.back > 0)) return { id: b, hold: 2, label: `Repair ${n}`, fn: () => { b.hp = b.max; b.back = 0; if (G.net.guest) G.net.repair(b); score(15, 'Repair'); sfx.pickup(); } };
   if (b.back > 0 || b.user) return null; return { id: b, hold: 0, tap: 1, label: b.kind === 'turret' ? 'Man turret' : 'Ride skimmer', fn: () => { mount(p, b); sfx.mount(); } };
 }

@@ -14,15 +14,15 @@ const a1 = V(), a2 = V(), known = { r: new Map(), o: new Map() };
 export function resetAI() { known.r.clear(); known.o.clear(); dCache.r = dCache.o = null; }
 const MEM = 6; // seconds a sighting is shared with the side
 const spot = (fac, t) => known[fac].set(t, { x: t.pos.x + (t.lx || 0), y: t.pos.y, z: t.pos.z + (t.lz || 0), t: G.time });
-export const spotted = t => { const k = known.r.get(t); return k && G.time - k.t < 3; };
+export const spotted = t => { if (t.spot) return true; const k = known.r.get(t); return k && G.time - k.t < 3; };
 export const markSpotted = t => spot('r', t);
-function bark(a, s) { if (a.fac === 'r' && G.state === 'play' && G.time - (G.lastBark || 0) > 5 && d2(a.pos, G.player.pos) < 24) { G.lastBark = G.time; hud.bark(a.name, s); } }
+function bark(a, s) { if (a.fac === 'r' && G.state === 'play' && G.time - (G.lastBark || 0) > 5 && G.player && d2(a.pos, G.player.pos) < 24) { G.lastBark = G.time; hud.bark(a.name, s); } }
 /* G.dumb: a side left without the newer tricks, for comparing in tests */
 const smart = (a, k) => !(G.off && G.off.f === a.fac && (!G.off.k || G.off.k === k));
 /** Gunfire gives a position away to anyone in earshot. */
 G.heard = s => { if (G.time < (s.loudT || 0) || !s.pos) return; s.loudT = G.time + .8; const f = s.fac === 'r' ? 'o' : 'r'; if (!smart({ fac: f }, 'hear') || !known[f]) return; const k = known[f].get(s); if (k && G.time - k.t < 1.2) return; for (const o of G.agents) if (o.alive && o.fac === f && d2(o.pos, s.pos) < 34) { known[f].set(s, { x: s.pos.x + rand(-1.5, 1.5), y: s.pos.y, z: s.pos.z + rand(-1.5, 1.5), t: G.time - 1.5 }); return; } };
 /** Who fights how: the two closest to an enemy pin it down, the rest work round its sides. */
-function squad(a, P) { if (G.time < (a.sqT || 0)) return; a.sqT = G.time + rand(1.5, 2.2); let rank = 0, n = 0; for (const o of G.agents) { if (o === a || !o.alive || o.fac !== a.fac || o.isPlayer || d2(o.pos, a.pos) > 26) continue; n++; if (Math.hypot(o.pos.x - P.x, o.pos.z - P.z) < P.d) rank++; } a.mates = n; a.flanker = n > 1 ? rank > 1 || (rank === 1 && n === 2) : a.hp > a.maxHp * .7 && Math.random() < .3; a.fside = rank & 1 ? 1 : -1; }
+function squad(a, P) { if (G.time < (a.sqT || 0)) return; a.sqT = G.time + rand(1.5, 2.2); let rank = 0, n = 0; for (const o of G.agents) { if (o === a || !o.alive || o.fac !== a.fac || o.human || d2(o.pos, a.pos) > 26) continue; n++; if (Math.hypot(o.pos.x - P.x, o.pos.z - P.z) < P.d) rank++; } a.mates = n; a.flanker = n > 1 ? rank > 1 || (rank === 1 && n === 2) : a.hp > a.maxHp * .7 && Math.random() < .3; a.fside = rank & 1 ? 1 : -1; }
 /** A guarding blade fighter facing us only sends shots back. */
 const shielded = (a, t) => t.guard && Math.sin(t.yaw) * (a.pos.x - t.pos.x) + Math.cos(t.yaw) * (a.pos.z - t.pos.z) > d2(a.pos, t.pos) * .3;
 const blade = t => CLS[t.cls]?.mys;
@@ -37,7 +37,7 @@ function danger(a, th) {
   return (x, z) => { const k = Math.floor(x / 2) * 4096 + Math.floor(z / 2); let v = c.m.get(k); if (v === undefined) { v = 0; for (const t of c.th) if (los(t.x, t.y, t.z, x, floorAt(x, z) + 1.1, z)) v++; c.m.set(k, v); } return v * 2.2; };
 }
 function travel(a, x, z, th) { const p = findPath(a.pos.x, a.pos.z, x, z, danger(a, th)); a.path = p; a.pi = 0; a.dest = { x, z }; return !!p; }
-const taken = (a, x, z) => { for (const o of G.agents) if (o !== a && o.alive && o.fac === a.fac) { if (o.isPlayer ? Math.hypot(o.pos.x - x, o.pos.z - z) < 1 : Math.hypot((o.cov || o.pos).x - x, (o.cov || o.pos).z - z) < 1.4) return true; } return false; };
+const taken = (a, x, z) => { for (const o of G.agents) if (o !== a && o.alive && o.fac === a.fac) { if (o.human ? Math.hypot(o.pos.x - x, o.pos.z - z) < 1 : Math.hypot((o.cov || o.pos).x - x, (o.cov || o.pos).z - z) < 1.4) return true; } return false; };
 /** Corner lean: the smallest sidestep from which head and gun clear the corner while the body stays behind it. side: 1 right hand, -1 left hand. */
 const LEAN = .5;
 function leanFrom(x, z, th) {
@@ -62,7 +62,7 @@ function findCover(a, th, o) {
 const flow = a => G.level.flow[a.goal ?? 2][a.lane];
 /** A point `step` metres along the route to a goal, so groups advance in short bounds. */
 function alongRoute(a, g, step, th) { if (g.post != null) { const p = flowPath(G.level.flow[g.post][a.lane], a.pos.x, a.pos.z, Math.round(step)); return p && p[p.length - 1]; } const p = findPath(a.pos.x, a.pos.z, g.x, g.z, danger(a, th)); if (!p) return null; let x = a.pos.x, z = a.pos.z; for (const q of p) { const l = Math.hypot(q.x - x, q.z - z); if (l >= step) return { x: x + (q.x - x) * step / l, z: z + (q.z - z) * step / l }; step -= l; x = q.x; z = q.z; } return { x, z }; }
-function mayMove(a) { let n = 0, m = 0; for (const o of G.agents) if (o !== a && o.fac === a.fac && o.alive && !o.isPlayer && d2(o.pos, a.pos) < 22 && o.cov) { n++; if (o.tac === 'move') m++; } return m < Math.max(1, Math.ceil(n / 2)); }
+function mayMove(a) { let n = 0, m = 0; for (const o of G.agents) if (o !== a && o.fac === a.fac && o.alive && !o.human && d2(o.pos, a.pos) < 22 && o.cov) { n++; if (o.tac === 'move') m++; } return m < Math.max(1, Math.ceil(n / 2)); }
 function takeCover(a, cov, th) { if (!cov) return false; a.cov = cov; a.peeks = 0; a.bound = 1 + Math.floor(rand(0, 3)); a.micro = null; if (Math.hypot(cov.x - a.pos.x, cov.z - a.pos.z) < .5) { a.tac = 'hide'; a.phT = G.time + rand(.2, .6); return true; } if (!travel(a, cov.x, cov.z, th)) { a.cov = null; return false; } a.tac = 'move'; a.moveT = G.time; return true; }
 function leave(a) { a.tac = null; a.cov = null; a.micro = null; }
 const covered = (c, t) => !los(t.x, t.y, t.z, c.x, (c.y || 0) + .62, c.z);
@@ -133,7 +133,7 @@ function thinkAgent(a, dt) {
   if (inZ) { if (!a.path && now > a.nextMove) { a.nextMove = now + rand(4, 8); const c = coverNear(p.x, p.z, p.r - 1.8).filter(q => !taken(a, q.x, q.z)); const q = c.length ? c[Math.floor(Math.random() * c.length)] : null; if (q) travel(a, q.x, q.z, th); else a.go(p.x + rand(-4, 4), p.z + rand(-4, 4)); } return; }
   if (!a.path) { const q = flowPath(flow(a), a.pos.x, a.pos.z, 16); a.path = q; a.pi = 0; a.dest = q ? q[q.length - 1] : null; if (!q) a.go(p.x, p.z); }
 }
-function lob(a, p, d) { const tt = clamp(d / 13, .8, 1.6), dx = (p.x + rand(-1.5, 1.5) - a.pos.x) / tt, dz = (p.z + rand(-1.5, 1.5) - a.pos.z) / tt; throwNade(a, dx, .5 * 11 * tt - 1.5 / tt, dz); if (a.fac === 'o' && d2(G.player.pos, p) < 8) hud.toast('GRENADE!'); }
+function lob(a, p, d) { const tt = clamp(d / 13, .8, 1.6), dx = (p.x + rand(-1.5, 1.5) - a.pos.x) / tt, dz = (p.z + rand(-1.5, 1.5) - a.pos.z) / tt; throwNade(a, dx, .5 * 11 * tt - 1.5 / tt, dz); if (a.fac === 'o' && G.player && d2(G.player.pos, p) < 8) hud.toast('GRENADE!'); }
 /* rockets: heavies shoulder the launcher for skimmers and bunched-up enemies */
 function rockets(a, dt) {
   if (a.cls !== 'heavy' && !(a.cls === 'van' && smart(a))) return false; if (a.rk > 0) { a.rk -= dt; const t = a.rkAt; if (a.rk < .5 && !a.rkDone) { a.rkDone = 1; if (t && t.alive && a.vis) { const d = d2(a.pos, t.pos), lead = d / WEP.launcher.v, tv = t.on?.kind === 'skim' ? t.on.vel : t.vel; a.ch.muzzle(a2); a1.set(t.pos.x + tv.x * lead - a.pos.x, t.pos.y + (t.on?.titan ? t.on.ay : .35) - a.pos.y - 1.5, t.pos.z + tv.z * lead - a.pos.z).normalize(); a1.x += gauss() * .03; a1.y += gauss() * .012; a1.z += gauss() * .03; a1.normalize(); const o = V(a.pos.x, a.pos.y + 1.55, a.pos.z); fireBolt(a, o, a1.clone(), WEP.launcher, a2, .9); fx.muzzle(a2, a1.x, a1.y, a1.z, G.side[a.fac], 2); sfx.shot('launcher', a.pos); a.ch.kick = 2; } } if (a.rk <= 0) a.ch.setWeapon(a.weapon); return true; }
@@ -166,7 +166,7 @@ export function updateAgent(a, dt) {
     if (eng) { const tt = a.target, ty = tt.pos.y + (tt.on?.titan ? tt.on.ay : tt.on?.kind === 'skim' ? .9 : tt.crouch ? tt.crouch === 2 ? .62 : .8 : 1.2); a.pitch = Math.atan2(ty - a.eye(), d); a.cd -= dt; const face = Math.abs(wrap(Math.atan2(dx, dz) - a.yaw)) < .16, up = c.cr < .55 || crouch === 1;
       if (aim && !rk && face && up && !(smart(a) && d > 4 && shielded(a, tt)) && a.cd <= 0 && a.reloadT <= 0 && a.mag > 0 && d < def.range && !(moving && d > 26)) { if (a.burst <= 0) a.burst = def.auto ? Math.floor(rand(3, a.weapon === 'rep' ? 12 : 7)) : 1; a.burst--; a.mag--; aiShoot(a, def, ty, moving, d); a.cd = a.burst > 0 ? def.rate : def.auto ? (a.tac === 'peek' ? rand(.3, .7) : rand(.6, 1.3)) : def.rate + rand(.4, 1.1); } } else {
       a.pitch *= .95; a.cd -= dt; // pinning fire: keep their heads down where they were last seen
-      if (smart(a, 'supp') && a.tac === 'peek' && def.auto && !rk && k.t && a.mag > def.mag * .3 && a.reloadT <= 0 && a.cd <= 0 && k.d < 45 && k.d > 8 && Math.floor(a.phT * 7) % 10 < 6 && Math.abs(wrap(Math.atan2(dx, dz) - a.yaw)) < .2) { aim = true; if (a.burst <= 0) a.burst = Math.floor(rand(3, 6)); a.burst--; a.mag--; const keep = a.target; a.target = { pos: { x: k.x, z: k.z }, vel: { x: 0, z: 0 }, speed: 0, isPlayer: k.t.isPlayer }; aiShoot(a, def, k.y - .35, false, k.d); a.target = keep; a.cd = a.burst > 0 ? def.rate : rand(.5, 1); } else if (smart(a, 'supp') && a.tac === 'peek') aim = true;
+      if (smart(a, 'supp') && a.tac === 'peek' && def.auto && !rk && k.t && a.mag > def.mag * .3 && a.reloadT <= 0 && a.cd <= 0 && k.d < 45 && k.d > 8 && Math.floor(a.phT * 7) % 10 < 6 && Math.abs(wrap(Math.atan2(dx, dz) - a.yaw)) < .2) { aim = true; if (a.burst <= 0) a.burst = Math.floor(rand(3, 6)); a.burst--; a.mag--; const keep = a.target; a.target = { pos: { x: k.x, z: k.z }, vel: { x: 0, z: 0 }, speed: 0, human: k.t.human }; aiShoot(a, def, k.y - .35, false, k.d); a.target = keep; a.cd = a.burst > 0 ? def.rate : rand(.5, 1); } else if (smart(a, 'supp') && a.tac === 'peek') aim = true;
     }
   } else {
     a.burst = 0; a.pitch *= .95; if (a.speed > .4) a.yaw = dampAng(a.yaw, Math.atan2(a.vel.x, a.vel.z), 9, dt); else if (a.hitBy && G.time - a.lastHit < 3) a.yaw = dampAng(a.yaw, Math.atan2(a.hitBy.pos.x - a.pos.x, a.hitBy.pos.z - a.pos.z), 4, dt); else { const p = POSTS[a.goal ?? 2]; a.yaw = dampAng(a.yaw, Math.atan2(a.pos.x - p.x, a.pos.z - p.z) + Math.sin(G.time * .4 + a.home) * .9, 2, dt); }
@@ -186,7 +186,7 @@ function pilot(a, dt) {
   const stop = p.own !== a.fac && pd < 13 && !(a.ram && t && now - a.rideT < 30); let f = 0, yaw = m.yaw, boost = false; if (q && !stop) { yaw = Math.atan2(q.x - m.pos.x, q.z - m.pos.z); const e = Math.abs(wrap(yaw - m.yaw)); f = e < .45 ? 1 : e < 1.1 ? (sp > 7 ? -.2 : .45) : sp > 3 ? -.6 : .12; boost = e < .2 && pd > 45; if (pd < 24 && !a.ram) f = Math.min(f, sp > 9 ? -.3 : .5); }
   if (now < a.revT) { f = -1; yaw = m.yaw + .5 * (a.lane - 1 || 1); } else if (f > .1 && sp < 1.2) { if ((a.vs += dt) > 1.2) { a.vs = 0; a.vst++; a.revT = now + .9; } } else a.vs = 0;
   if (stop && sp > 4) f = -1; drive(m, { f, s: 0, boost, yaw }, dt);
-  a.cd -= dt; if (t && !m.hot) { const d = d2(t.pos, m.pos), an = Math.abs(wrap(Math.atan2(t.pos.x - m.pos.x, t.pos.z - m.pos.z) - m.yaw)); if (d < 75 && d > 4 && an < .4) { if ((a.burst -= dt) < -rand(.4, 1)) a.burst = rand(.6, 1.5); const k = d / WEP.skim.v, v = t.on?.kind === 'skim' ? t.on.vel : t.vel; if (a.burst > 0) mountFire(m, a, t.pos.x + v.x * k, t.pos.y + (t.crouch ? .7 : 1.05), t.pos.z + v.z * k, t.isPlayer ? [.04, .03, .022][G.diff] : .028); } }
+  a.cd -= dt; if (t && !m.hot) { const d = d2(t.pos, m.pos), an = Math.abs(wrap(Math.atan2(t.pos.x - m.pos.x, t.pos.z - m.pos.z) - m.yaw)); if (d < 75 && d > 4 && an < .4) { if ((a.burst -= dt) < -rand(.4, 1)) a.burst = rand(.6, 1.5); const k = d / WEP.skim.v, v = t.on?.kind === 'skim' ? t.on.vel : t.vel; if (a.burst > 0) mountFire(m, a, t.pos.x + v.x * k, t.pos.y + (t.crouch ? .7 : 1.05), t.pos.z + v.z * k, t.human ? [.04, .03, .022][G.diff] : .028); } }
   if (p.own === a.fac && pd < 20) a.goalT = 0; // nothing to do here: ask for somewhere else
   ridePose(a, m, dt); if ((stop && sp < 6) || m.hp < m.max * .3 || a.vst > 2 || now - a.rideT > 80 || (!q && sp < 1 && now - a.rideT > 3)) { a.noRide = now + (a.vst > 2 ? 40 : 20); dismount(a); a.path = null; a.ch.root.rotation.set(0, a.yaw, 0); if (a.fac === 'r') bark(a, 'Dismounting!'); }
 }
@@ -199,7 +199,7 @@ function gunner(a, dt) {
 let WEAK;
 function aiShoot(a, def, ty, moving, d) {
   if (def === WEP.forge) def = WEAK ||= { ...WEP.forge, blast: [3.5, 75] };
-  a.lastFireT = G.time; const t = a.target, fl = t.isPlayer ? [.056, .043, .03][G.diff] : .036, sp = (fl * (t.speed > 2.5 ? 1.6 : 1) * (a.cls === 'sniper' ? .42 : 1) * a.acc + (moving ? .035 : a.speed > 1 ? .015 : 0)) * (1 + a.supp * .8), ax = a.pos.x + (a.lx || 0), az = a.pos.z + (a.lz || 0), lead = d / def.v * (smart(a, 'lead') ? .95 : .75), tv = t.on?.kind === 'skim' ? t.on.vel : t.vel, dx = t.pos.x + (t.lx || 0) + tv.x * lead - ax, dz = t.pos.z + (t.lz || 0) + tv.z * lead - az, y0 = a.eye(), m = a.ch.muzzle(V());
+  a.lastFireT = G.time; const t = a.target, fl = t.human ? [.056, .043, .03][G.diff] : .036, sp = (fl * (t.speed > 2.5 ? 1.6 : 1) * (a.cls === 'sniper' ? .42 : 1) * a.acc + (moving ? .035 : a.speed > 1 ? .015 : 0)) * (1 + a.supp * .8), ax = a.pos.x + (a.lx || 0), az = a.pos.z + (a.lz || 0), lead = d / def.v * (smart(a, 'lead') ? .95 : .75), tv = t.on?.kind === 'skim' ? t.on.vel : t.vel, dx = t.pos.x + (t.lx || 0) + tv.x * lead - ax, dz = t.pos.z + (t.lz || 0) + tv.z * lead - az, y0 = a.eye(), m = a.ch.muzzle(V());
   for (let i = 0; i < (def.pel || 1); i++) { const q = def.pel ? def.spread * .7 + sp * .4 : sp; a1.set(dx, ty - y0, dz).normalize(); a1.x += gauss() * q; a1.y += gauss() * q * .7; a1.z += gauss() * q; a1.normalize(); a2.set(ax + a1.x * .4, y0, az + a1.z * .4); fireBolt(a, a2, a1.clone(), def, m, a.cls === 'sniper' ? .6 : .8); }
   fx.muzzle(m, a1.x, a1.y, a1.z, G.side[a.fac], 1); a.ch.kick = 1; sfx.shot(a.weapon, a.pos);
 }

@@ -28,22 +28,24 @@ function detach(t, keep) {
 }
 /** Brings a thing down. dx, dz: which way it was pushed. */
 export function bring(t, dx = 0, dz = 0, src) {
-  if (t.dead) return; t.dead = true; G.wrecked = true; for (const c of t.cols) c.off = true; const col = tint(t), H = t.y1 - t.y0, big = t.kind === 'sink' || t.kind === 'fall', far = G.camera.position.distanceTo(_p.set(t.x, 1, t.z)); const g = detach(t, big); patchNav(t.x, t.z, t.r + 2, flows()); hud.newMap();
+  if (t.dead || (G.net.guest && !G.net.show)) return; if (G.net.on) G.net.broke(t, dx, dz, src); t.dead = true; G.wrecked = true; for (const c of t.cols) c.off = true; const col = tint(t), H = t.y1 - t.y0, big = t.kind === 'sink' || t.kind === 'fall', far = G.camera.position.distanceTo(_p.set(t.x, 1, t.z)); const g = detach(t, big); patchNav(t.x, t.z, t.r + 2, flows()); hud.newMap();
   if (g) { const l = Math.hypot(dx, dz); if (l < .01) { const a = rand(0, 6.3); dx = Math.sin(a); dz = Math.cos(a); } else { dx /= l; dz /= l; } g.position.set(t.x, t.y0, t.z); G.scene.add(g); falls.push({ t, g, dx, dz, a: 0, w: t.kind === 'fall' ? .12 : 0, s: 0, H, src, done: false }); sfx.crumble?.({ x: t.x, z: t.z }, t.kind === 'fall' ? 1 : .8); }
   else { const n = clamp(Math.round(t.r * H * 5), 4, 12); for (let i = 0; i < n; i++) lump(t.x + rand(-t.hx, t.hx) * .8, t.y0 + rand(.2, H), t.z + rand(-t.hz, t.hz) * .8, rand(.12, .3) * Math.min(1.5, .6 + t.r * .4), col, .6); if (far < 90) for (let i = 0; i < 6; i++) fx.dust(t.x + rand(-t.hx, t.hx), t.y0 + rand(.2, H), t.z + rand(-t.hz, t.hz)); sfx.crumble?.({ x: t.x, z: t.z }, .35); }
   if (t.kind === 'boom') explode(t.x, t.y0 + .5, t.z, 5, 130, src?.alive ? src : null, .9);
   for (const q of BRK) if (!q.dead && q !== t && q.y0 > t.y0 + .3 && Math.abs(q.y0 - t.y1) < .35 && Math.hypot(q.x - t.x, q.z - t.z) < t.r) bring(q, dx, dz, src); // whatever stood on it
 }
 export function harm(t, dmg, dx, dz, src) {
-  if (!t || t.dead || t.ok === false || dmg <= 0) return; const k0 = Math.ceil(t.hp / t.max * 3); t.hp -= dmg; if (t.hp <= 0) return bring(t, dx, dz, src);
+  if (!t || t.dead || G.net.guest || t.ok === false || dmg <= 0) return; const k0 = Math.ceil(t.hp / t.max * 3); t.hp -= dmg; if (t.hp <= 0) return bring(t, dx, dz, src);
   if (Math.ceil(t.hp / t.max * 3) < k0) for (let i = 0; i < 4; i++) { lump(t.x + rand(-t.hx, t.hx), t.y0 + rand(.4, 1) * (t.y1 - t.y0), t.z + rand(-t.hz, t.hz), rand(.08, .18), tint(t), .5); fx.dust(t.x, t.y0 + 1, t.z); }
 }
 /** A bolt or shell striking something breakable. */
-G.breakHit = (c, dmg, b) => { const t = c?.brk; if (t && t.gun) harm(t, dmg * t.gun * (b.own ? 1 : .35), b.dx, b.dz, b.s); };
+G.breakHit = (c, dmg, b) => { const t = c?.brk; if (t && t.gun) { if (G.net.on && G.net.hold(b.s, ['bh', BRK.indexOf(t), Math.round(dmg), +b.dx.toFixed(2), +b.dz.toFixed(2)])) return; harm(t, dmg * t.gun * (b.own ? 1 : .35), b.dx, b.dz, b.s); } };
 /** A blast: wears down everything near it. */
-G.breakBlast = (x, z, R, dmg, src) => { for (const t of [...BRK]) { if (t.dead) continue; const d = Math.hypot(Math.max(0, Math.abs(t.x - x) - t.hx), Math.max(0, Math.abs(t.z - z) - t.hz)); if (d < R * .75) harm(t, dmg * 1.5 * (1 - d / R * .8), t.x - x, t.z - z, src); } };
+G.breakBlast = (x, z, R, dmg, src) => { if (G.net.on && G.net.hold(src, ['bb', +x.toFixed(2), +z.toFixed(2), R, Math.round(dmg)])) return; for (const t of [...BRK]) { if (t.dead) continue; const d = Math.hypot(Math.max(0, Math.abs(t.x - x) - t.hx), Math.max(0, Math.abs(t.z - z) - t.hz)); if (d < R * .75) harm(t, dmg * 1.5 * (1 - d / R * .8), t.x - x, t.z - z, src); } };
 /** Something huge pushing through: flattens whatever is lower than top. */
-G.crush = (x, z, r, top, src) => { let n = 0; for (const t of BRK) if (!t.dead && t.y1 < top && Math.hypot(Math.max(0, Math.abs(t.x - x) - t.hx), Math.max(0, Math.abs(t.z - z) - t.hz)) < r) { bring(t, t.x - x, t.z - z, src); n++; } return n; };
+G.crush = (x, z, r, top, src) => { let n = 0; if (G.net.on) { const any = BRK.some(t => !t.dead && t.y1 < top && Math.hypot(Math.max(0, Math.abs(t.x - x) - t.hx), Math.max(0, Math.abs(t.z - z) - t.hz)) < r); if (!any) return 0; if (G.net.hold(src, ['cr', +x.toFixed(2), +z.toFixed(2), r, +top.toFixed(2)])) return 1; } for (const t of BRK) if (!t.dead && t.y1 < top && Math.hypot(Math.max(0, Math.abs(t.x - x) - t.hx), Math.max(0, Math.abs(t.z - z) - t.hz)) < r) { bring(t, t.x - x, t.z - z, src); n++; } return n; };
+/** Already fallen before we joined: just take these away. */
+export function wreckNow(l) { for (const i of l) { const t = BRK[i]; if (!t || t.dead) continue; t.dead = true; G.wrecked = true; for (const c of t.cols) c.off = true; detach(t, false); } if (l.length) hud.newMap(); }
 /** Clears rubble when another battlefield loads. */
 export function resetWreck() { for (const f of falls) { G.scene.remove(f.g); for (const o of f.g.children) if (!o.userData.shared) o.geometry.dispose(); } falls.length = 0; if (im) { for (let i = 0; i < N; i++) im.setMatrixAt(i, NONE); im.instanceMatrix.needsUpdate = true; } bits.length = 0; G.wrecked = false; }
 export function updateWreck(dt) {

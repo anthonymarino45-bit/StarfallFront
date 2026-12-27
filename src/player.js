@@ -16,12 +16,12 @@ let bloom = 0, switchT = 0, act = null, eUsed = false, stepT = 0, crouched = fal
 const f = V(), r = V(), o = V(), d = V(), piv = V(), tmp = V();
 export function bindInput(canvas) {
   const locked = () => document.pointerLockElement === canvas;
-  addEventListener('keydown', e => { if (G.state !== 'play' && G.state !== 'dead') return; if (['Tab', 'Space', 'F1', 'F3'].includes(e.code) || (e.ctrlKey && e.code !== 'KeyR')) e.preventDefault(); if (e.repeat) return; key[e.code] = true; down(e.code); });
+  addEventListener('keydown', e => { if ((G.state !== 'play' && G.state !== 'dead') || G.menu) return; if (['Tab', 'Space', 'F1', 'F3'].includes(e.code) || (e.ctrlKey && e.code !== 'KeyR')) e.preventDefault(); if (e.repeat) return; key[e.code] = true; G.net.shared(G.player?.pos, () => down(e.code)); });
   addEventListener('keyup', e => { key[e.code] = false; if (e.code === 'KeyE') eUsed = false; });
   canvas.addEventListener('mousedown', e => { if (G.state !== 'play') return; if (!locked()) G.lock(); if (e.button === 0) { if (G.duelPush?.()) return; ms.l = true; ms.clickT = G.time + .18; } if (e.button === 2) ms.r = true; if (e.button === 1) { e.preventDefault(); if (G.player.ok()) hands(); } });
   addEventListener('mouseup', e => { if (e.button === 0) ms.l = false; if (e.button === 2) ms.r = false; }); addEventListener('contextmenu', e => e.preventDefault());
-  addEventListener('pointerlockchange', () => { ms.l = ms.r = false; ms.clickT = -1; }, true); addEventListener('mousemove', e => { if (e.isTrusted) { if (!(e.buttons & 1)) ms.l = false; if (!(e.buttons & 2)) ms.r = false; } if (G.state !== 'play' || !(locked() || G.noLock)) return; const s = .0021 * cam.sens * (cam.fov / 62); cam.yaw -= clamp(e.movementX, -250, 250) * s; cam.pitch = clamp(cam.pitch - clamp(e.movementY, -250, 250) * s, -1.15, 1.1); });
-  addEventListener('wheel', e => { if (G.state === 'play') swap(e.deltaY > 0 ? 1 : -1); }, { passive: true }); addEventListener('blur', () => { for (const k in key) key[k] = false; ms.l = ms.r = false; });
+  addEventListener('pointerlockchange', () => { ms.l = ms.r = false; ms.clickT = -1; }, true); addEventListener('mousemove', e => { if (e.isTrusted) { if (!(e.buttons & 1)) ms.l = false; if (!(e.buttons & 2)) ms.r = false; } if (G.state !== 'play' || G.menu || !(locked() || G.noLock)) return; const s = .0021 * cam.sens * (cam.fov / 62); cam.yaw -= clamp(e.movementX, -250, 250) * s; cam.pitch = clamp(cam.pitch - clamp(e.movementY, -250, 250) * s, -1.15, 1.1); });
+  addEventListener('wheel', e => { if (G.state === 'play' && !G.menu) swap(e.deltaY > 0 ? 1 : -1); }, { passive: true }); addEventListener('blur', () => { for (const k in key) key[k] = false; ms.l = ms.r = false; });
 }
 function down(c) {
   const p = G.player; if (p?.cut && c !== 'Escape' && c !== 'KeyP') return; if (c === 'Escape' || c === 'KeyP') { G.pause(); return; } if (c === 'KeyM' || c === 'Tab') hud.toggleMap(); if (!p.ok()) return; if (G.duel || G.fin) { if (c === 'Space') G.duelPush(); return; } if (p.hero?.mys && !p.on && mysKey(c)) return;
@@ -101,5 +101,7 @@ export function updateCamera(dt) {
   const s = fx.shake; c.lookAt(tmp.copy(c.position).add(f)); if (s > .001) { c.rotateX(rand(-1, 1) * s * .022); c.rotateY(rand(-1, 1) * s * .022); c.rotateZ(rand(-1, 1) * s * .03); } p.ch.root.visible = cam.dist > .65 && !(p.alive && p.on?.titan);
   c.updateMatrixWorld(); const q = aimPoint(150), qt = Math.max(.1, q.t - .25), k = p.alive && !p.sprint && !m ? reach(p, o.x + d.x * qt, o.y + d.y * qt, o.z + d.z * qt) : 0; if (q.a && a) markSpotted(q.a.a); blocked = k < 0; if (k > 0 && (a || ms.l)) peekT = G.time + .25; hud.cross(p.spread || .02, !!(q.a || q.m), c.fov, p, blocked, sc && cam.fov < 24);
 }
+/** Lets go of every key and button. */
+export function letGo() { for (const k in key) key[k] = false; ms.l = ms.r = false; ms.clickT = -1; }
 /** Free-look over the battlefield while choosing where to spawn. */
 export function resetCam(yaw) { cam.yaw = yaw ?? Math.PI; cam.pitch = -.02; peekT = -1; cam.px = null; crouched = false; ms.l = ms.r = false; ms.clickT = -1; switchT = handT = 0; act = null; for (const k in key) key[k] = false; }
