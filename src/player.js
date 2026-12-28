@@ -11,7 +11,7 @@ import { fx } from './fx.js';
 import { sfx } from './audio.js';
 import { hud } from './hud.js';
 export const key = {}, ms = { l: false, r: false };
-export const cam = { yaw: Math.PI, pitch: 0, side: 1, dist: 3, fov: 62, sens: 1 };
+export const cam = { yaw: Math.PI, pitch: 0, side: 1, dist: 3, fov: 62, base: 62, sens: 1 };
 let bloom = 0, switchT = 0, act = null, eUsed = false, stepT = 0, crouched = false, nadeCd = 0, dry = 0, handT = 0, peekT = -1, blocked = false, deadT = 0;
 /* Recoil: the sight climbs with each shot (gp, gy: still to climb) and settles back to where it was aimed (p, y: still to come back). */
 const rc = { p: 0, y: 0, gp: 0, gy: 0, t: -9, w: .1 };
@@ -29,7 +29,7 @@ export function bindInput(canvas) {
   addEventListener('keyup', e => { key[e.code] = false; if (e.code === 'KeyE') eUsed = false; });
   canvas.addEventListener('mousedown', e => { if (G.state !== 'play') return; if (!locked()) G.lock(); if (e.button === 0) { if (G.duelPush?.()) return; ms.l = true; ms.clickT = G.time + .18; } if (e.button === 2) ms.r = true; if (e.button === 1) { e.preventDefault(); if (G.player.ok()) hands(); } });
   addEventListener('mouseup', e => { if (e.button === 0) ms.l = false; if (e.button === 2) ms.r = false; }); addEventListener('contextmenu', e => e.preventDefault());
-  addEventListener('pointerlockchange', () => { ms.l = ms.r = false; ms.clickT = -1; }, true); addEventListener('mousemove', e => { if (e.isTrusted) { if (!(e.buttons & 1)) ms.l = false; if (!(e.buttons & 2)) ms.r = false; } if (G.state !== 'play' || G.menu || !(locked() || G.noLock)) return; const s = .0021 * cam.sens * (cam.fov / 62); const y0 = cam.yaw, p0 = cam.pitch; cam.yaw -= clamp(e.movementX, -250, 250) * s; cam.pitch = clamp(cam.pitch - clamp(e.movementY, -250, 250) * s, -1.15, 1.1); counter(cam.pitch - p0, cam.yaw - y0); });
+  addEventListener('pointerlockchange', () => { ms.l = ms.r = false; ms.clickT = -1; }, true); addEventListener('mousemove', e => { if (e.isTrusted) { if (!(e.buttons & 1)) ms.l = false; if (!(e.buttons & 2)) ms.r = false; } if (G.state !== 'play' || G.menu || !(locked() || G.noLock)) return; const s = .0021 * cam.sens * Math.min(1, cam.fov / 62); const y0 = cam.yaw, p0 = cam.pitch; cam.yaw -= clamp(e.movementX, -250, 250) * s; cam.pitch = clamp(cam.pitch - clamp(e.movementY, -250, 250) * s, -1.15, 1.1); counter(cam.pitch - p0, cam.yaw - y0); });
   addEventListener('wheel', e => { if (G.state === 'play' && !G.menu) swap(e.deltaY > 0 ? 1 : -1); }, { passive: true }); addEventListener('blur', () => { for (const k in key) key[k] = false; ms.l = ms.r = false; });
 }
 function down(c) {
@@ -49,8 +49,8 @@ function aimRay() { G.camera.getWorldDirection(d); o.copy(G.camera.position).add
 /** The world point under the crosshair. */
 function aimPoint(range) { aimRay(); const h = ray(o.x, o.y, o.z, d.x, d.y, d.z, range), a = hitAgents(o.x, o.y, o.z, d.x, d.y, d.z, h ? h.t : range, 'r'), m = hitMachine(o.x, o.y, o.z, d.x, d.y, d.z, a ? a.t : h ? h.t : range, 'r'); return { t: m ? m.t + .4 : a ? a.t + .2 : h ? h.t : range, a, m }; }
 export function updatePlayer(dt) {
-  const p = G.player; if (!p) return; if (!p.alive) { deadT += dt; p.ch.pose({ vx: 0, vz: 0, dead: true }, dt); p.pos.y = damp(p.pos.y, groundAt(p.pos.x, p.pos.y, p.pos.z), 6, dt); p.ch.root.position.copy(p.pos); p.ch.root.rotation.set(0, p.yaw, 0); return; }
-  settle(dt); deadT = 0; switchT -= dt; handT -= dt; nadeCd -= dt; p.cd -= dt; bloom = damp(bloom, 0, 6, dt); dry -= dt; if (!p.hero && G.time - p.lastHit > lv('rest') && p.hp < p.maxHp * lv('heal')) p.hp = Math.min(p.maxHp * lv('heal'), p.hp + dt * 6);
+  const p = G.player; if (!p) return; if (!p.alive) { deadT += dt; const K = G.killer; if (K?.pos && deadT > .5) { cam.yaw = dampAng(cam.yaw, Math.atan2(K.pos.x - p.pos.x, K.pos.z - p.pos.z), 4, dt); cam.pitch = damp(cam.pitch, -.06, 4, dt); } p.ch.pose({ vx: 0, vz: 0, dead: true }, dt); p.pos.y = damp(p.pos.y, groundAt(p.pos.x, p.pos.y, p.pos.z), 6, dt); p.ch.root.position.copy(p.pos); p.ch.root.rotation.set(0, p.yaw, 0); return; }
+  settle(dt); if (p.hp < p.maxHp * .3 && !p.hero && !p.on) sfx.heart(p.hp / p.maxHp); deadT = 0; switchT -= dt; handT -= dt; nadeCd -= dt; p.cd -= dt; bloom = damp(bloom, 0, 6, dt); dry -= dt; if (!p.hero && G.time - p.lastHit > lv('rest') && p.hp < p.maxHp * lv('heal')) p.hp = Math.min(p.maxHp * lv('heal'), p.hp + dt * 6);
   let mx = (key.KeyD || key.ArrowRight ? 1 : 0) - (key.KeyA || key.ArrowLeft ? 1 : 0), mz = (key.KeyW || key.ArrowUp ? 1 : 0) - (key.KeyS || key.ArrowDown ? 1 : 0); const l = Math.hypot(mx, mz) || 1; mx /= l; mz /= l;
   const it = interactAt(); if (it?.id !== act?.id || it?.label !== act?.label) act = it, act && (act.prog = 0); else if (act) act.fn = it.fn; if (act && key.KeyE && !eUsed) { act.prog = (act.prog || 0) + dt; if (act.prog >= act.hold) { act.prog = 0; eUsed = true; act.fn(); } } else if (act) act.prog = 0; hud.prompt(p.on ? null : act, act ? (act.prog || 0) / (act.hold || 1) : 0);
   if (G.duel || G.fin) { hud.prompt(null); return; } if (p.cut) return cutStep(p, dt);
@@ -93,7 +93,7 @@ function land(p, w) {
   if (n) { fx.shake = Math.max(fx.shake, .25); sfx.parry(); if (kills) G.stop = k === 3 || kills > 1 ? .16 : .07; }
 }
 function shoot(p, w, inv, aiming) {
-  inv.mag--; p.cd = w.rate; ms.clickT = -1; const m = p.ch.muzzle(V()), ey = p.eye();
+  inv.mag--; if (!w.blast) G.stats.shots += w.pel || 1; p.cd = w.rate; ms.clickT = -1; const m = p.ch.muzzle(V()), ey = p.eye();
   for (let i = 0; i < (w.pel || 1); i++) {
     aimRay(); const s = p.spread || w.spread; d.x += gauss() * s; d.y += gauss() * s; d.z += gauss() * s; d.normalize(); const h = ray(o.x, o.y, o.z, d.x, d.y, d.z, w.range), a = hitAgents(o.x, o.y, o.z, d.x, d.y, d.z, h ? h.t : w.range, 'r'), t = a ? a.t + .2 : h ? h.t : w.range; tmp.copy(o).addScaledVector(d, t);
     const k = reach(p, tmp.x - d.x * .25, tmp.y - d.y * .25, tmp.z - d.z * .25); if (k > 0) peekT = G.time + .5; if (k < 0) { const b = V(p.pos.x, ey, p.pos.z), dd = V(tmp.x - b.x, tmp.y - b.y, tmp.z - b.z).normalize(); fireBolt(p, b, dd, w, m); } else fireBolt(p, o.clone(), d.clone(), w, m);
@@ -101,7 +101,7 @@ function shoot(p, w, inv, aiming) {
   fx.muzzle(m, d.x, d.y, d.z, G.side.r, w.blast ? 2.2 : 1.1); p.ch.kick = w.blast ? 2 : 1; bloom = Math.min(1, bloom + (w.auto ? .11 : .4)); kick(w, aiming); fx.shake = Math.max(fx.shake, w.auto ? .03 : .09); sfx.shot(p.weapon, null, true); p.lastFire = G.time;
 }
 export function updateCamera(dt) {
-  const p = G.player, c = G.camera; if (!p) return; if (duelCam(dt)) return; const a = p.aiming && p.alive, m = p.alive ? p.on : null, w = WEP[m ? m.kind : p.weapon], sc = p.scoped && p.alive && !m; cam.fov = damp(cam.fov, a ? w.z : p.sprint ? 69 : m?.kind === 'skim' ? 62 + Math.min(14, p.speed * .6) : 62, sc ? 16 : 11, dt); if (Math.abs(c.fov - cam.fov) > .02) { c.fov = cam.fov; c.updateProjectionMatrix(); }
+  const p = G.player, c = G.camera; if (!p) return; if (duelCam(dt)) return; const a = p.aiming && p.alive, m = p.alive ? p.on : null, w = WEP[m ? m.kind : p.weapon], sc = p.scoped && p.alive && !m; cam.fov = damp(cam.fov, a ? w.z : p.sprint ? cam.base + 7 : m?.kind === 'skim' ? cam.base + Math.min(14, p.speed * .6) : cam.base, sc ? 16 : 11, dt); if (Math.abs(c.fov - cam.fov) > .02) { c.fov = cam.fov; c.updateProjectionMatrix(); }
   if (cam.px == null || Math.hypot(cam.px - p.pos.x, cam.pz - p.pos.z) > 6) { cam.px = p.pos.x; cam.py = p.pos.y; cam.pz = p.pos.z; } cam.px = damp(cam.px, p.pos.x, 30, dt); cam.py = damp(cam.py, p.pos.y, 14, dt); cam.pz = damp(cam.pz, p.pos.z, 30, dt); if (m?.kind === 'skim') { cam.px = p.pos.x; cam.pz = p.pos.z; }
   cam.h = damp(cam.h ?? 1.62, p.alive ? m ? m.titan ? m.camH : m.kind === 'skim' ? 2.0 : 1.95 : p.crouch ? 1.12 : 1.62 : .9, 9, dt); cam.s = damp(cam.s ?? 1, cam.side, 10, dt); cam.wd = damp(cam.wd ?? 3, p.alive ? m ? m.titan ? m.camD : m.kind === 'skim' ? 5.2 : a ? 1.2 : 2.2 : sc ? .05 : a ? 1.55 : p.hero?.mys ? 3.9 : p.sprint ? 3.3 : 2.75 : 4.5, sc ? 18 : 9, dt);
   const cp = Math.cos(cam.pitch); f.set(Math.sin(cam.yaw) * cp, Math.sin(cam.pitch), Math.cos(cam.yaw) * cp); r.set(-Math.cos(cam.yaw), 0, Math.sin(cam.yaw)); piv.set(cam.px, cam.py + cam.h, cam.pz);

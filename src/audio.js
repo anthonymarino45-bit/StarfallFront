@@ -46,6 +46,7 @@ export const sfx = {
   deploy() { if (!ac) return; const t = ac.currentTime, c = chain(null, .35); tone(c, t, .5, 'sawtooth', 110, 330, .2, .1); tone(c, t + .1, .5, 'sine', 660, 990, .35, .05); nz(c, t, .5, 'bandpass', 400, 3000, .3, 1, .2); },
   boom(pos, k = 1) { if (!ok('b', .05)) return; const t = ac.currentTime, c = chain(pos, 1.7 * k); nz(c, t, 1.5, 'lowpass', 2200, 50, 1.2); tone(c, t, .9, 'sine', 95, 22, 1.4); nz(c, t, .12, 'highpass', 1500, 800, .6); nz(c, t + .3, 1.8, 'bandpass', 500, 160, .2); },
   hit(head) { if (!ok('h', .03)) return; const t = ac.currentTime, c = chain(null, .3); tone(c, t, .05, 'square', head ? 1900 : 1250, head ? 1500 : 800, .35); if (head) tone(c, t + .04, .08, 'sine', 2400, 2300, .4); },
+  heart(k) { if (!ok('ht', .62 + k * 1.4)) return; const t = ac.currentTime, c = chain(null, .55); tone(c, t, .13, 'sine', 68, 40, .9, .012); tone(c, t + .19, .15, 'sine', 58, 34, .65, .012); },
   hurt() { if (!ok('u', .12)) return; const t = ac.currentTime, c = chain(null, .7); tone(c, t, .13, 'sine', 130, 55, 1); nz(c, t, .08, 'lowpass', 900, 200, .6); },
   ric(pos) { if (Math.random() > .4 || !ok('r', .07)) return; const t = ac.currentTime, c = chain(pos, .4); nz(c, t, .09, 'bandpass', 2600, 500, .7, 1.5); tone(c, t, .08, 'sine', rand(700, 1100), 160, .35); },
   whiz() { if (!ok('w', .14)) return; const t = ac.currentTime, c = chain(null, .34); nz(c, t, .14, 'bandpass', 3600, 700, .7, 5); tone(c, t, .16, 'sawtooth', 1300, 380, .12); },
