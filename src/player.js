@@ -11,7 +11,7 @@ import { fx } from './fx.js';
 import { sfx } from './audio.js';
 import { hud } from './hud.js';
 export const key = {}, ms = { l: false, r: false };
-export const cam = { yaw: Math.PI, pitch: 0, side: 1, dist: 3, fov: 62, base: 62, sens: 1 };
+export const cam = { yaw: Math.PI, pitch: 0, side: 1, dist: 3, fov: 62, base: 62, near: 1, sens: 1 };
 let bloom = 0, switchT = 0, act = null, eUsed = false, stepT = 0, crouched = false, nadeCd = 0, dry = 0, handT = 0, peekT = -1, blocked = false, deadT = 0;
 /* Recoil: the sight climbs with each shot (gp, gy: still to climb) and settles back to where it was aimed (p, y: still to come back). */
 const rc = { p: 0, y: 0, gp: 0, gy: 0, t: -9, w: .1 };
@@ -100,10 +100,12 @@ function shoot(p, w, inv, aiming) {
   }
   fx.muzzle(m, d.x, d.y, d.z, G.side.r, w.blast ? 2.2 : 1.1); p.ch.kick = w.blast ? 2 : 1; bloom = Math.min(1, bloom + (w.auto ? .11 : .4)); kick(w, aiming); fx.shake = Math.max(fx.shake, w.auto ? .03 : .09); sfx.shot(p.weapon, null, true); p.lastFire = G.time;
 }
+/** Teammates standing right beside the lens would fill the screen, so they are not drawn. */
+function clearView(p, c) { for (const a of G.agents) { if (a === p) continue; const q = a.pos, R = a.hid ? 1.05 : .9, n = a.fac === p.fac && !a.on && Math.hypot(q.x - c.x, q.z - c.z) < R && c.y > q.y - .3 && c.y < q.y + 2.3; if (n) { a.hid = true; a.ch.root.visible = false; } else if (a.hid) { a.hid = false; if (!a.on?.titan) a.ch.root.visible = true; } } }
 export function updateCamera(dt) {
-  const p = G.player, c = G.camera; if (!p) return; if (duelCam(dt)) return; const a = p.aiming && p.alive, m = p.alive ? p.on : null, w = WEP[m ? m.kind : p.weapon], sc = p.scoped && p.alive && !m; cam.fov = damp(cam.fov, a ? w.z : p.sprint ? cam.base + 7 : m?.kind === 'skim' ? cam.base + Math.min(14, p.speed * .6) : cam.base, sc ? 16 : 11, dt); if (Math.abs(c.fov - cam.fov) > .02) { c.fov = cam.fov; c.updateProjectionMatrix(); }
+  const p = G.player, c = G.camera; if (!p) return; clearView(p, c.position); if (duelCam(dt)) return; const a = p.aiming && p.alive, m = p.alive ? p.on : null, w = WEP[m ? m.kind : p.weapon], sc = p.scoped && p.alive && !m; cam.fov = damp(cam.fov, a ? w.z : p.sprint ? cam.base + 7 : m?.kind === 'skim' ? cam.base + Math.min(14, p.speed * .6) : cam.base, sc ? 16 : 11, dt); if (Math.abs(c.fov - cam.fov) > .02) { c.fov = cam.fov; c.updateProjectionMatrix(); }
   if (cam.px == null || Math.hypot(cam.px - p.pos.x, cam.pz - p.pos.z) > 6) { cam.px = p.pos.x; cam.py = p.pos.y; cam.pz = p.pos.z; } cam.px = damp(cam.px, p.pos.x, 30, dt); cam.py = damp(cam.py, p.pos.y, 14, dt); cam.pz = damp(cam.pz, p.pos.z, 30, dt); if (m?.kind === 'skim') { cam.px = p.pos.x; cam.pz = p.pos.z; }
-  cam.h = damp(cam.h ?? 1.62, p.alive ? m ? m.titan ? m.camH : m.kind === 'skim' ? 2.0 : 1.95 : p.crouch ? 1.12 : 1.62 : .9, 9, dt); cam.s = damp(cam.s ?? 1, cam.side, 10, dt); cam.wd = damp(cam.wd ?? 3, p.alive ? m ? m.titan ? m.camD : m.kind === 'skim' ? 5.2 : a ? 1.2 : 2.2 : sc ? .05 : a ? 1.55 : p.hero?.mys ? 3.9 : p.sprint ? 3.3 : 2.75 : 4.5, sc ? 18 : 9, dt);
+  cam.h = damp(cam.h ?? 1.62, p.alive ? m ? m.titan ? m.camH : m.kind === 'skim' ? 2.5 : 1.95 : p.crouch ? 1.12 : 1.62 : .9, 9, dt); cam.s = damp(cam.s ?? 1, cam.side, 10, dt); cam.wd = damp(cam.wd ?? 3, p.alive ? m ? m.titan ? m.camD : m.kind === 'skim' ? 4.2 * cam.near : a ? 1.2 : 2.2 : sc ? .05 : (a ? 1.2 : p.hero?.mys ? 2.9 : p.sprint ? 2.2 : 1.85) * cam.near : 3.6, sc ? 18 : 9, dt);
   const cp = Math.cos(cam.pitch); f.set(Math.sin(cam.yaw) * cp, Math.sin(cam.pitch), Math.cos(cam.yaw) * cp); r.set(-Math.cos(cam.yaw), 0, Math.sin(cam.yaw)); piv.set(cam.px, cam.py + cam.h, cam.pz);
   let off = m ? m.kind === 'turret' ? .4 : 0 : sc ? .18 * cam.s : (a ? .52 + .16 * (p.lean || 0) : .62) * cam.s; let h = off ? ray(piv.x, piv.y, piv.z, r.x * Math.sign(off), 0, r.z * Math.sign(off), Math.abs(off) + .25) : null; if (h) off = Math.sign(off) * Math.max(0, h.t - .25); piv.addScaledVector(r, off);
   let ds = cam.wd; h = ray(piv.x, piv.y, piv.z, -f.x, -f.y, -f.z, ds + .25); if (h) ds = Math.max(.05, h.t - .25); cam.dist = ds < cam.dist ? ds : damp(cam.dist, ds, 8, dt); c.position.copy(piv).addScaledVector(f, -cam.dist); if (c.position.y < .15) c.position.y = .15;
